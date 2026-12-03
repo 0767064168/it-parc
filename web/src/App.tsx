@@ -470,7 +470,7 @@ function LoginPage() {
       </div>
       <section className="login-panel">
         <div className="login-brand">
-          <div className="brand-mark"><Boxes size={21} /></div>
+          <div className="brand-mark brand-mark-logo"><img src="/logo-parc-it.jpg" alt="Logo Parc IT" /></div>
           <div><strong>IT PARC</strong><span>Gestionnaire de parc</span></div>
         </div>
         <div className="login-form-wrap">
@@ -608,7 +608,7 @@ function AppLayout() {
       {mobileMenuOpen && <button className="mobile-backdrop" aria-label="Fermer le menu" onClick={() => setMobileMenuOpen(false)} />}
       <aside className={`sidebar ${mobileMenuOpen ? 'sidebar-open' : ''}`}>
         <Link className="brand" to="/">
-          <div className="brand-mark"><Boxes size={21} /></div>
+          <div className="brand-mark brand-mark-logo"><img src="/logo-parc-it.jpg" alt="Logo Parc IT" /></div>
           <div className="brand-text"><strong>IT PARC</strong><span>Bouaké · Direction IT</span></div>
         </Link>
         <div className="sidebar-section-label">ESPACE DE TRAVAIL</div>

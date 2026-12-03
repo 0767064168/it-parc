@@ -12,7 +12,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'logo-parc-it.jpg'],
       manifest: {
         name: 'Gestionnaire de Parc IT',
         short_name: 'Parc IT',
@@ -24,17 +24,23 @@ export default defineConfig({
         scope: '/',
         icons: [
           {
+            src: '/logo-parc-it.jpg',
+            sizes: '640x640',
+            type: 'image/jpeg',
+            purpose: 'any maskable',
+          },
+          {
             src: '/icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
       },
       workbox: {
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
-        globPatterns: ['**/*.{js,css,html,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,jpg,png,webmanifest}'],
       },
     }),
   ],

@@ -10,6 +10,8 @@ try {
   // pdfkit loaded lazily or fallback
 }
 
+const fs = require('fs');
+const path = require('path');
 const { query, transaction } = require('../config/db');
 const { success, error, paginated } = require('../utils/response');
 const { getPagination } = require('../utils/pagination');
@@ -365,10 +367,15 @@ async function generatePdf(req, res) {
       ? new Date(aff.date_attribution).toLocaleDateString('fr-FR')
       : new Date().toLocaleDateString('fr-FR');
 
-    // Marque en haut à droite ("cashew coast")
-    doc.fillColor('#111827').fontSize(14).font('Helvetica-Bold')
-       .text('cashew', 450, 26, { align: 'right', width: 100 })
-       .text('coast', 450, 40, { align: 'right', width: 100 });
+    // Logo en haut à droite
+    const logoPath = path.join(__dirname, '../../public/logo-cashew-coast.png');
+    if (fs.existsSync(logoPath)) {
+      doc.image(logoPath, 475, 18, { fit: [75, 42], align: 'right' });
+    } else {
+      doc.fillColor('#111827').fontSize(14).font('Helvetica-Bold')
+         .text('cashew', 450, 26, { align: 'right', width: 100 })
+         .text('coast', 450, 40, { align: 'right', width: 100 });
+    }
 
     // Encadré titre principal
     doc.rect(75, 66, 445, 28).lineWidth(0.8).strokeColor('#111827').stroke();
