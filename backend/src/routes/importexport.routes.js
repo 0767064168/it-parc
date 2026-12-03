@@ -3,7 +3,7 @@ const express = require('express');
 const fs = require('fs');
 const multer = require('multer');
 const path = require('path');
-const { importExcel, previewExcel, exportExcel } = require('../controllers/importexport.controller');
+const { importExcel, previewExcel, exportExcel, downloadImportTemplate } = require('../controllers/importexport.controller');
 const { authenticate } = require('../middlewares/auth');
 const { requirePermission } = require('../middlewares/roles');
 const router = express.Router();
@@ -48,6 +48,12 @@ router.post('/import/preview',
   requirePermission('import:excel'),
   upload.single('file'),
   previewExcel
+);
+
+router.get('/import/template',
+  authenticate,
+  requirePermission('import:excel'),
+  downloadImportTemplate
 );
 
 router.get('/export/excel',

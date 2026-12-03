@@ -328,8 +328,8 @@ async function generatePdf(req, res) {
         u.id as user_id, u.nom as user_nom, u.prenom as user_prenom, u.departement as user_dept, u.site as user_site,
         u.email as user_email, u.telephone as user_tel,
         s.ram, s.stockage, s.cpu, s.os, s.version_os, s.mac_address, s.imei,
-        sec.antivirus_nom, sec.antivirus_a_jour, sec.bitlocker_active, sec.intune_enrolled,
-        c.date_achat, c.cout_achat
+        sec.defender, sec.edr, sec.intune, sec.entra_id, sec.bitlocker, sec.onedrive,
+        c.date_acquisition, c.prix, c.bon_commande
       FROM affectations af
       JOIN assets a ON a.id = af.asset_id
       JOIN utilisateurs u ON u.id = af.user_id
@@ -429,10 +429,11 @@ async function generatePdf(req, res) {
 
     // 4. Sécurité & Conformité
     currentY = drawSectionHeader('4. Sécurité, Logiciels & Références', currentY);
-    const defOk = aff.antivirus_a_jour !== 0 ? 'Actif & à jour' : 'Non conforme';
-    const entOk = aff.intune_enrolled ? 'Enrôlé / Conforme' : 'Oui';
-    currentY = drawRow('Microsoft Defender :', defOk, 'OneDrive Entreprise :', 'Configuré / Actif', currentY);
-    currentY = drawRow('Licence Windows :', 'Professionnelle Activée', 'Entra ID (Azure AD) :', entOk, currentY);
+    const defOk = aff.defender === 1 ? 'Actif & à jour' : (aff.defender === 0 ? 'Inactif' : 'Non renseigné');
+    const entOk = aff.intune === 1 ? 'Enrôlé / Conforme' : (aff.entra_id === 1 ? 'Joint Entra ID' : 'Non');
+    const odOk = aff.onedrive === 1 ? 'Configuré / Actif' : 'Non';
+    currentY = drawRow('Microsoft Defender :', defOk, 'OneDrive Entreprise :', odOk, currentY);
+    currentY = drawRow('Licence Windows :', 'Professionnelle Activée', 'Entra ID / Intune :', entOk, currentY);
     if (aff.motif) {
       currentY = drawRow('Motif / Bon Commande :', aff.motif, '', '', currentY);
     }

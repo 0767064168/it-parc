@@ -1861,6 +1861,126 @@ function parseCsvLines(text: string): string[][] {
   return rows;
 }
 
+export function downloadAssetImportCsvTemplate() {
+  const headers = [
+    'Nom Machine',
+    'N° Serie',
+    'Type',
+    'Marque',
+    'Modele',
+    'Site',
+    'Departement',
+    'Statut',
+    'CPU',
+    'RAM',
+    'Stockage',
+    'OS',
+    'Version OS',
+    'Hostname',
+    'Adresse IP',
+    'Adresse MAC',
+    'IMEI',
+    'Prix',
+    'Date acquisition',
+    'Fin garantie',
+    'Fournisseur',
+    'Bon de commande',
+    'Defender',
+    'EDR',
+    'Intune',
+    'Entra ID',
+    'BitLocker',
+    'OneDrive',
+    'Notes',
+  ];
+  const samples = [
+    [
+      'PC-CC-IT-YVES',
+      '5CD1234ABC',
+      'laptop',
+      'Dell',
+      'Latitude 5540',
+      'BOUAKE',
+      'Direction IT',
+      'en_service',
+      'Intel Core i5-1335U',
+      '16 Go',
+      '512 Go SSD',
+      'Windows 11 Pro',
+      '23H2',
+      'PC-CC-IT-YVES',
+      '192.168.1.45',
+      'AA:BB:CC:DD:EE:01',
+      '',
+      '650000',
+      '2025-01-15',
+      '2028-01-15',
+      'Tech Abidjan SARL',
+      'BC-2025-0142',
+      'Oui',
+      'Oui',
+      'Oui',
+      'Oui',
+      'Oui',
+      'Oui',
+      'Poste principal Direction IT',
+    ],
+    [
+      'PAX-CC-COM-001',
+      'PAX920SN8821',
+      'pax_terminal',
+      'PAX',
+      'A920 Pro',
+      'ABIDJAN',
+      'Commercial',
+      'en_stock',
+      'Quad-Core ARM',
+      '2 Go',
+      '16 Go',
+      'Android',
+      '10',
+      'PAX-CC-COM-001',
+      '',
+      'AA:BB:CC:DD:EE:02',
+      '358240051111110',
+      '285000',
+      '2025-03-10',
+      '2027-03-10',
+      'Monetique CI',
+      'BC-2025-0208',
+      'Non',
+      'Non',
+      'Non',
+      'Non',
+      'Non',
+      'Non',
+      'Terminal de paiement mobile en stock',
+    ],
+  ];
+  const csv = '\uFEFF' + [headers.join(';'), ...samples.map((row) => row.join(';'))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'exemplaire_import_parc_it.csv';
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(url);
+  a.remove();
+}
+
+export async function downloadAssetImportExcelTemplate(token: string | null) {
+  const blob = await apiDownload('/importexport/import/template', { token });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'exemplaire_import_parc_it.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(url);
+  a.remove();
+}
+
 export function CsvImportAssetsModal({
   token,
   onClose,
@@ -1878,19 +1998,13 @@ export function CsvImportAssetsModal({
   const [resultMsg, setResultMsg] = useState('');
   const [serverErrors, setServerErrors] = useState<Array<{ ligne?: number; erreur?: string }>>([]);
 
-  function downloadTemplate() {
-    const headers = ['Nom Machine', 'Marque', 'Modele', 'Type', 'Statut', 'Site', 'Departement', 'Numero de serie', 'RAM', 'Stockage', 'CPU', 'OS', 'Prix', 'Fin Garantie'];
-    const sample = ['PC-CC-IT-YVES', 'Dell', 'Latitude 5430', 'laptop', 'en_service', 'BOUAKE', 'Direction IT', 'SN123456', '16 Go', '512 Go SSD', 'Intel Core i5', 'Windows 11 Pro', '650000', '2027-12-31'];
-    const csv = '\uFEFF' + [headers.join(';'), sample.join(';')].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'modele_import_parc_it.csv';
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    a.remove();
+  async function handleDownloadExcelTemplate() {
+    setErrorMsg('');
+    try {
+      await downloadAssetImportExcelTemplate(token);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Impossible de télécharger l’exemplaire Excel.');
+    }
   }
 
   async function handleFileChange(selected: File | null) {
@@ -2050,8 +2164,11 @@ export function CsvImportAssetsModal({
             className="input"
             style={{ flex: 1, minWidth: 240 }}
           />
-          <button type="button" className="button button-secondary" onClick={downloadTemplate}>
-            <Download size={15} /> Modèle CSV
+          <button type="button" className="button button-secondary" onClick={() => void handleDownloadExcelTemplate()}>
+            <FileSpreadsheet size={15} /> Exemplaire Excel (.xlsx)
+          </button>
+          <button type="button" className="button button-secondary" onClick={downloadAssetImportCsvTemplate}>
+            <Download size={15} /> Exemplaire CSV
           </button>
         </div>
 

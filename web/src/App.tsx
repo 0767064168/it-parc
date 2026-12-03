@@ -65,7 +65,7 @@ import {
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiDownload, apiRequest } from './api';
 import { useAuth } from './auth';
-import { QrScannerModal, BatchQrLabelsModal, SignaturePadModal, CsvImportAssetsModal, AuditsPage, ActivityLogsPage, MonEspacePage, SettingsPage } from './AuditAndTools';
+import { QrScannerModal, BatchQrLabelsModal, SignaturePadModal, CsvImportAssetsModal, AuditsPage, ActivityLogsPage, MonEspacePage, SettingsPage, downloadAssetImportCsvTemplate, downloadAssetImportExcelTemplate } from './AuditAndTools';
 import { EquipmentRequestsPage } from './EquipmentRequests';
 import { enqueueOfflineAction, getOfflineQueue, syncOfflineQueue, OFFLINE_QUEUE_EVENT } from './offlineQueue';
 
@@ -3651,7 +3651,32 @@ function ImportExportPage() {
       <div className="transfer-grid">
         {canImport && <section className="panel transfer-card">
           <div className="transfer-icon"><FileUp size={21} /></div><h2>Importer des équipements</h2>
-          <p>Choisissez un fichier Excel ou CSV contenant les données du parc.</p>
+          <p>Choisissez un fichier Excel ou CSV contenant les données du parc, ou téléchargez notre exemplaire basé sur le formulaire Inventaire du parc.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={busy}
+              onClick={async () => {
+                setError('');
+                try {
+                  await downloadAssetImportExcelTemplate(token);
+                } catch (reason) {
+                  setError(reason instanceof Error ? reason.message : 'Téléchargement impossible.');
+                }
+              }}
+            >
+              <Download size={14} /> Exemplaire Excel (.xlsx)
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={busy}
+              onClick={downloadAssetImportCsvTemplate}
+            >
+              <Download size={14} /> Exemplaire CSV
+            </button>
+          </div>
           <form onSubmit={importFile}>
             <label className="file-picker">
               <input type="file" accept=".xlsx,.xls,.csv" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />

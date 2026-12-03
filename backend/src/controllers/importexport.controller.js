@@ -92,20 +92,21 @@ const TYPE_MAP = {
   'scanner': 'scanner',
   'téléphone': 'telephone', 'telephone': 'telephone', 'phone': 'telephone',
   'tablette': 'tablette', 'tablet': 'tablette',
-  'pax': 'pax_terminal', 'terminal': 'pax_terminal', 'pax a920': 'pax_terminal',
+  'pax': 'pax_terminal', 'pax_terminal': 'pax_terminal', 'terminal': 'pax_terminal', 'pax a920': 'pax_terminal',
   'serveur': 'serveur', 'server': 'serveur',
   'switch': 'switch', 'commutateur': 'switch',
   'routeur': 'routeur', 'router': 'routeur',
+  'reseau': 'reseau', 'réseau': 'reseau',
 };
 
 const NOMENCLATURE_REGEX = /^[A-Z0-9]{2,12}-[A-Z0-9]{2,10}-[A-Z0-9]{2,12}-[A-Z0-9_]{2,20}$/i;
 
 const STATUT_MAP = {
-  'en service': 'en_service', 'actif': 'en_service', 'active': 'en_service',
-  'hors service': 'hors_service', 'hs': 'hors_service', 'inactif': 'hors_service',
+  'en_service': 'en_service', 'en service': 'en_service', 'actif': 'en_service', 'active': 'en_service',
+  'hors_service': 'hors_service', 'hors service': 'hors_service', 'hs': 'hors_service', 'inactif': 'hors_service',
   'réformé': 'reforme', 'reforme': 'reforme', 'retraité': 'reforme',
-  'maintenance': 'en_maintenance', 'en maintenance': 'en_maintenance',
-  'stock': 'en_stock', 'en stock': 'en_stock',
+  'en_maintenance': 'en_maintenance', 'maintenance': 'en_maintenance', 'en maintenance': 'en_maintenance',
+  'en_stock': 'en_stock', 'stock': 'en_stock', 'en stock': 'en_stock',
 };
 
 function normalizeKey(key) {
@@ -264,7 +265,8 @@ async function importExcel(req, res) {
           }
 
           // Specs
-          if (mapped.ram || mapped.cpu || mapped.os || mapped.stockage || mapped.imei) {
+          if (mapped.ram || mapped.cpu || mapped.os || mapped.stockage || mapped.imei ||
+              mapped.version_os || mapped.hostname || mapped.ip_address || mapped.mac_address) {
             await conn.execute(`
               INSERT INTO specs (asset_id, ram, stockage, cpu, os, version_os, mac_address, imei, ip_address, hostname)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -292,7 +294,7 @@ async function importExcel(req, res) {
           }
 
           // Coûts
-          if (mapped.prix || mapped.fournisseur || mapped.fin_garantie) {
+          if (mapped.prix || mapped.fournisseur || mapped.fin_garantie || mapped.date_acquisition || mapped.bon_commande) {
             const prix = mapped.prix ? parseFloat(mapped.prix.toString().replace(/[^0-9.,]/g,'').replace(',','.')) : null;
             await conn.execute(`
               INSERT INTO couts (asset_id, prix, fournisseur, bon_commande, date_acquisition, fin_garantie)
@@ -576,4 +578,112 @@ async function previewExcel(req, res) {
   }
 }
 
-module.exports = { importExcel, previewExcel, exportExcel };
+/**
+ * GET /api/importexport/import/template
+ * Télécharge un fichier Excel exemplaire basé sur le formulaire Inventaire du parc
+ */
+async function downloadImportTemplate(req, res) {
+  try {
+    const sampleRows = [
+      {
+        'Nom Machine': 'PC-CC-IT-YVES',
+        'N° Serie': '5CD1234ABC',
+        'Type': 'laptop',
+        'Marque': 'Dell',
+        'Modele': 'Latitude 5540',
+        'Site': 'BOUAKE',
+        'Departement': 'Direction IT',
+        'Statut': 'en_service',
+        'CPU': 'Intel Core i5-1335U',
+        'RAM': '16 Go',
+        'Stockage': '512 Go SSD',
+        'OS': 'Windows 11 Pro',
+        'Version OS': '23H2',
+        'Hostname': 'PC-CC-IT-YVES',
+        'Adresse IP': '192.168.1.45',
+        'Adresse MAC': 'AA:BB:CC:DD:EE:01',
+        'IMEI': '',
+        'Prix': 650000,
+        'Date acquisition': '2025-01-15',
+        'Fin garantie': '2028-01-15',
+        'Fournisseur': 'Tech Abidjan SARL',
+        'Bon de commande': 'BC-2025-0142',
+        'Defender': 'Oui',
+        'EDR': 'Oui',
+        'Intune': 'Oui',
+        'Entra ID': 'Oui',
+        'BitLocker': 'Oui',
+        'OneDrive': 'Oui',
+        'Notes': 'Poste principal Direction IT',
+      },
+      {
+        'Nom Machine': 'PAX-CC-COM-001',
+        'N° Serie': 'PAX920SN8821',
+        'Type': 'pax_terminal',
+        'Marque': 'PAX',
+        'Modele': 'A920 Pro',
+        'Site': 'ABIDJAN',
+        'Departement': 'Commercial',
+        'Statut': 'en_stock',
+        'CPU': 'Quad-Core ARM',
+        'RAM': '2 Go',
+        'Stockage': '16 Go',
+        'OS': 'Android',
+        'Version OS': '10',
+        'Hostname': 'PAX-CC-COM-001',
+        'Adresse IP': '',
+        'Adresse MAC': 'AA:BB:CC:DD:EE:02',
+        'IMEI': '358240051111110',
+        'Prix': 285000,
+        'Date acquisition': '2025-03-10',
+        'Fin garantie': '2027-03-10',
+        'Fournisseur': 'Monetique CI',
+        'Bon de commande': 'BC-2025-0208',
+        'Defender': 'Non',
+        'EDR': 'Non',
+        'Intune': 'Non',
+        'Entra ID': 'Non',
+        'BitLocker': 'Non',
+        'OneDrive': 'Non',
+        'Notes': 'Terminal de paiement mobile en stock',
+      },
+    ];
+
+    const guideRows = [
+      { Champ: 'Nom Machine', Obligatoire: 'Oui', Format_ou_Valeurs: 'ÉQUIPEMENT-SOCIÉTÉ-DÉPARTEMENT-NOM (ex: PC-CC-IT-YVES)' },
+      { Champ: 'Type', Obligatoire: 'Oui', Format_ou_Valeurs: 'laptop, desktop, pax_terminal, ecran, imprimante, telephone, tablette, serveur, reseau' },
+      { Champ: 'Marque', Obligatoire: 'Oui', Format_ou_Valeurs: 'Dell, HP, Lenovo, Apple, PAX…' },
+      { Champ: 'Site', Obligatoire: 'Non', Format_ou_Valeurs: 'BOUAKE, ABIDJAN, BOUAFLE, KATIOLA, AZAGUIE, DJEBOA, YAMOUSSOUKRO' },
+      { Champ: 'Departement', Obligatoire: 'Non', Format_ou_Valeurs: 'Direction IT, CAJOOMA, COMPTABILITE, Commercial, RH, Logistique, Direction Générale' },
+      { Champ: 'Statut', Obligatoire: 'Non', Format_ou_Valeurs: 'en_service, en_stock, en_maintenance, hors_service, reforme' },
+      { Champ: 'Dates (Date acquisition / Fin garantie)', Obligatoire: 'Non', Format_ou_Valeurs: 'AAAA-MM-JJ (ex: 2025-01-15) ou JJ/MM/AAAA' },
+      { Champ: 'Sécurité (Defender, EDR, Intune, Entra ID, BitLocker, OneDrive)', Obligatoire: 'Non', Format_ou_Valeurs: 'Oui ou Non' },
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(sampleRows);
+    ws['!cols'] = [
+      { wch: 20 }, { wch: 16 }, { wch: 14 }, { wch: 12 }, { wch: 18 },
+      { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 20 }, { wch: 10 },
+      { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 18 }, { wch: 16 },
+      { wch: 18 }, { wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
+      { wch: 20 }, { wch: 16 }, { wch: 10 }, { wch: 8 }, { wch: 8 },
+      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 30 },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, 'Exemplaire_Import');
+
+    const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+    wsGuide['!cols'] = [{ wch: 35 }, { wch: 12 }, { wch: 75 }];
+    XLSX.utils.book_append_sheet(wb, wsGuide, 'Guide_Valeurs');
+
+    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    res.setHeader('Content-Disposition', 'attachment; filename="exemplaire_import_parc_it.xlsx"');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buffer);
+  } catch (err) {
+    logger.error('Erreur génération exemplaire import:', err);
+    return error(res, 'Erreur lors de la génération de l\'exemplaire', 500);
+  }
+}
+
+module.exports = { importExcel, previewExcel, exportExcel, downloadImportTemplate };
