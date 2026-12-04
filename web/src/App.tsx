@@ -367,11 +367,20 @@ const modules: Record<string, ModuleDefinition> = {
     adminOnlyCreate: true,
     createFields: [
       { name: 'username', label: 'Identifiant de connexion', required: true, placeholder: 'Ex: j.dupont' },
-      { name: 'password', label: 'Mot de passe temporaire', type: 'password', required: true, placeholder: 'Min. 6 caractères' },
+      { name: 'password', label: 'Mot de passe temporaire', type: 'password', required: true, placeholder: 'Min. 8 caractères (1 maj., 1 chiffre)' },
       { name: 'role', label: 'Rôle du compte', type: 'select', options: ['lecteur', 'technicien', 'admin'], required: true },
       { name: 'nom', label: 'Nom de famille', required: true },
       { name: 'prenom', label: 'Prénom', required: true },
       { name: 'email', label: 'Adresse e-mail professionnelle', type: 'email' },
+    ],
+    editFields: [
+      { name: 'username', label: 'Identifiant de connexion', required: true },
+      { name: 'password', label: 'Nouveau mot de passe (optionnel)', type: 'password', placeholder: 'Laisser vide pour conserver l’actuel' },
+      { name: 'role', label: 'Rôle du compte', type: 'select', options: ['lecteur', 'technicien', 'admin'], required: true },
+      { name: 'nom', label: 'Nom de famille', required: true },
+      { name: 'prenom', label: 'Prénom', required: true },
+      { name: 'email', label: 'Adresse e-mail professionnelle', type: 'email' },
+      { name: 'actif', label: 'Compte actif', type: 'checkbox' },
     ],
   },
 };
@@ -1547,7 +1556,7 @@ function ModulePage({ path }: { path: string }) {
       setError('Impossible de supprimer cet élément : identifiant invalide.');
       return;
     }
-    const label = String(row.asset_tag ?? row['Nom Machine'] ?? row.nom ?? row.titre ?? `#${id}`);
+    const label = String(row.asset_tag ?? row['Nom Machine'] ?? row.username ?? row.nom ?? row.titre ?? `#${id}`);
     if (!window.confirm(`Voulez-vous vraiment supprimer « ${label} » ?`)) return;
 
     try {

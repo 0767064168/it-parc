@@ -49,8 +49,26 @@ router.post('/',
   }
 );
 
-router.put('/:id', requirePermission('users:manage'), [param('id').isInt()], validate, ctrl.update);
-router.delete('/:id', requirePermission('users:manage'), [param('id').isInt()], validate, ctrl.remove);
+router.put('/:id',
+  requireRole('admin'),
+  [
+    param('id').isInt(),
+    body('username').optional().notEmpty().withMessage('Identifiant requis'),
+    body('password')
+      .optional({ nullable: true, checkFalsy: true })
+      .isLength({ min: 8 }).withMessage('Mot de passe requis (min. 8 caractères)')
+      .matches(/[A-Z]/).withMessage('Le mot de passe doit contenir au moins une majuscule')
+      .matches(/[0-9]/).withMessage('Le mot de passe doit contenir au moins un chiffre'),
+    body('role').optional().isIn(['admin', 'technicien', 'lecteur']).withMessage('Rôle invalide'),
+    body('nom').optional().notEmpty().withMessage('Nom requis'),
+    body('prenom').optional().notEmpty().withMessage('Prénom requis'),
+    body('email').optional({ nullable: true, checkFalsy: true }).isEmail().withMessage('Email invalide'),
+    body('actif').optional().isBoolean(),
+  ],
+  validate,
+  ctrl.updateAuthUser
+);
+router.delete('/:id', requireRole('admin'), [param('id').isInt()], validate, ctrl.deleteAuthUser);
 router.patch('/auth-accounts/:id/toggle', requireRole('admin'), [param('id').isInt()], validate, ctrl.toggleAuthUser);
 
 module.exports = router;
