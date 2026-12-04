@@ -53,8 +53,10 @@ const avatarUpload = multer({
   storage: avatarStorage,
   limits: { fileSize: Math.min(20, Math.max(1, parseInt(process.env.AVATAR_MAX_FILE_SIZE_MB, 10) || 5)) * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    const allowed = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
-    if (allowed.includes(path.extname(file.originalname).toLowerCase())) {
+    const allowedExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
+    const allowedMime = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (allowedExt.includes(ext) && allowedMime.includes((file.mimetype || '').toLowerCase())) {
       cb(null, true);
     } else {
       cb(new Error('Format d\'image non autorisé. Seuls PNG, JPG, JPEG, GIF et WEBP sont acceptés.'));

@@ -38,7 +38,7 @@ const wikiUpload = multer({
     const allowed = [
       '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
       '.txt', '.md', '.csv',
-      '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp',
+      '.png', '.jpg', '.jpeg', '.gif', '.webp',
       '.zip', '.7z', '.rar',
     ];
     if (allowed.includes(path.extname(file.originalname).toLowerCase())) {

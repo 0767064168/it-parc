@@ -3,31 +3,86 @@
 // ============================================
 'use strict';
 
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { error } = require('../utils/response');
 const logger = require('../utils/logger');
 const { getJwtSecret } = require('../config/auth');
 const { query } = require('../config/db');
 
+// Révocation de jetons en mémoire (logout / changement de mot de passe)
+const revokedTokenHashes = new Map(); // sha256(token) -> expiresAtMs
+const userInvalidBefore = new Map();  // userId -> unixSeconds
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function cleanupRevokedTokens() {
+  const now = Date.now();
+  for (const [hash, expMs] of revokedTokenHashes.entries()) {
+    if (expMs <= now) revokedTokenHashes.delete(hash);
+  }
+}
+
+function revokeToken(token, expUnixSeconds) {
+  if (!token) return;
+  cleanupRevokedTokens();
+  const expMs = expUnixSeconds ? expUnixSeconds * 1000 : Date.now() + 8 * 60 * 60 * 1000;
+  revokedTokenHashes.set(hashToken(token), expMs);
+}
+
+function invalidateUserTokens(userId) {
+  if (!userId) return;
+  userInvalidBefore.set(Number(userId), Math.floor(Date.now() / 1000));
+}
+
+function isTokenRevoked(token, decoded) {
+  cleanupRevokedTokens();
+  if (revokedTokenHashes.has(hashToken(token))) return true;
+  const minIat = userInvalidBefore.get(Number(decoded?.id));
+  if (minIat && decoded?.iat && decoded.iat < minIat) return true;
+  return false;
+}
+
+function extractToken(req) {
+  const authHeader = req.headers?.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.split(' ')[1];
+    if (bearer) return bearer;
+  }
+  const cookieHeader = req.headers?.cookie;
+  if (cookieHeader) {
+    const cookies = cookieHeader.split(';');
+    for (const part of cookies) {
+      const idx = part.indexOf('=');
+      if (idx === -1) continue;
+      const name = part.slice(0, idx).trim();
+      if (name === 'parc_it_token') {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Middleware d'authentification JWT
- * Vérifie le Bearer token dans le header Authorization
+ * Vérifie le Bearer token ou le cookie HttpOnly parc_it_token
  */
 const authenticate = async (req, res, next) => {
   try {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return error(res, 'Token d\'authentification manquant', 401);
-    }
-
-    const token = authHeader.split(' ')[1];
+    const token = extractToken(req);
     if (!token) {
-      return error(res, 'Token invalide', 401);
+      return error(res, 'Token d\'authentification manquant', 401);
     }
 
     const jwtSecret = getJwtSecret();
     const decoded = jwt.verify(token, jwtSecret);
+
+    if (isTokenRevoked(token, decoded)) {
+      return error(res, 'Session révoquée. Veuillez vous reconnecter.', 401);
+    }
 
     const users = await query(
       'SELECT id, username, role, actif FROM auth_users WHERE id = ? LIMIT 1',
@@ -65,15 +120,20 @@ const authenticate = async (req, res, next) => {
  * Middleware optionnel — n'échoue pas si pas de token
  * Utilisé pour les routes accessibles en lecture sans auth
  */
-const optionalAuth = (req, res, next) => {
+const optionalAuth = async (req, res, next) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      if (token) {
-        const jwtSecret = getJwtSecret();
-        const decoded = jwt.verify(token, jwtSecret);
-        req.user = { id: decoded.id, username: decoded.username, role: decoded.role };
+    const token = extractToken(req);
+    if (token) {
+      const jwtSecret = getJwtSecret();
+      const decoded = jwt.verify(token, jwtSecret);
+      if (!isTokenRevoked(token, decoded)) {
+        const users = await query(
+          'SELECT id, username, role, actif FROM auth_users WHERE id = ? LIMIT 1',
+          [decoded.id]
+        );
+        if (users.length && users[0].actif) {
+          req.user = { id: users[0].id, username: users[0].username, role: users[0].role };
+        }
       }
     }
   } catch (_) {
@@ -82,4 +142,4 @@ const optionalAuth = (req, res, next) => {
   next();
 };
 
-module.exports = { authenticate, optionalAuth };
+module.exports = { authenticate, optionalAuth, revokeToken, invalidateUserTokens, isTokenRevoked, extractToken };

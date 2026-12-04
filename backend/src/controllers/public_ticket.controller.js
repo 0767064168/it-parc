@@ -63,6 +63,10 @@ async function createPublicTicket(req, res) {
     if (!nom || !email || !type || !priorite || !titre || !description) {
       return error(res, 'Tous les champs sont obligatoires.', 400);
     }
+    if (String(nom).trim().length > 120 || String(email).trim().length > 150 ||
+        String(titre).trim().length > 200 || String(description).trim().length > 5000) {
+      return error(res, 'Un ou plusieurs champs dépassent la longueur maximale autorisée.', 400);
+    }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {

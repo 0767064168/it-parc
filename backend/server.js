@@ -17,6 +17,7 @@ const rateLimit = require('express-rate-limit');
 const logger = require('./src/utils/logger');
 const { testConnection } = require('./src/config/db');
 const { getJwtSecret } = require('./src/config/auth');
+const { isTokenRevoked } = require('./src/middlewares/auth');
 
 // --- Routes ---
 const authRoutes = require('./src/routes/auth.routes');
@@ -39,31 +40,91 @@ const equipmentRequestRoutes = require('./src/routes/equipment_request.routes');
 
 const http = require('http');
 const { Server } = require('socket.io');
+const jwt = require('jsonwebtoken');
+const { query } = require('./src/config/db');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const isDev = process.env.NODE_ENV === 'development';
+
+// ── Origines CORS autorisées (partagées entre Express et Socket.IO) ───────────
+const defaultAllowed = [
+  'http://localhost:3000',
+  'http://localhost:8080',
+  'http://localhost:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:4173',
+  'https://parc-it.vercel.app',
+];
+const envOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim()).filter(Boolean)
+  : [];
+const allowedOrigins = Array.from(new Set([...defaultAllowed, ...envOrigins]));
+
+function checkCorsOrigin(origin, callback) {
+  if (!origin) return callback(null, true);
+  if (allowedOrigins.includes(origin)) return callback(null, true);
+  if (isDev && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+    return callback(null, true);
+  }
+  return callback(null, false);
+}
 
 // Create HTTP server for WebSocket
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
+    origin: checkCorsOrigin,
+    methods: ['GET', 'POST'],
+    credentials: true,
   }
 });
 app.set('io', io);
 global.io = io;
 
-io.on('connection', (socket) => {
-  logger.info(`🔌 Client Socket.io connecté: ${socket.id}`);
-  
-  socket.on('join', (data) => {
-    // Les clients envoient { userId: '...' } pour rejoindre leur salon.
-    const userId = typeof data === 'object' ? data.userId : data;
-    if (userId) {
-      socket.join(`user_${userId}`);
-      logger.info(`🔌 Client ${socket.id} a rejoint le salon user_${userId}`);
+if (typeof io.use === 'function') {
+  io.use(async (socket, next) => {
+    try {
+      const authHeader = socket.handshake.headers?.authorization || '';
+      const token = socket.handshake.auth?.token
+        || (authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null);
+
+      if (!token) {
+        return next(new Error('Authentification WebSocket requise'));
+      }
+
+      const decoded = jwt.verify(token, getJwtSecret());
+      if (isTokenRevoked(token, decoded)) {
+        return next(new Error('Session WebSocket révoquée'));
+      }
+      const users = await query(
+        'SELECT id, username, role, actif FROM auth_users WHERE id = ? LIMIT 1',
+        [decoded.id]
+      );
+      if (!users.length || !users[0].actif) {
+        return next(new Error('Compte invalide ou désactivé'));
+      }
+
+      socket.user = users[0];
+      return next();
+    } catch (_) {
+      return next(new Error('Token WebSocket invalide'));
     }
+  });
+}
+
+io.on('connection', (socket) => {
+  if (!socket.user?.id) {
+    socket.disconnect(true);
+    return;
+  }
+  socket.join(`user_${socket.user.id}`);
+  logger.info(`🔌 Client Socket.io authentifié connecté: ${socket.id} (user_${socket.user.id})`);
+
+  socket.on('join', () => {
+    // Rejoint uniquement le salon de l'utilisateur authentifié
+    socket.join(`user_${socket.user.id}`);
   });
 
   socket.on('disconnect', () => {
@@ -84,44 +145,11 @@ try {
 }
 
 // ── Sécurité ─────────────────────────────────────────────────────────────────
-// Désactiver la CSP uniquement pour le formulaire public /ticket
-// (page HTML autonome avec scripts inline)
-app.use((req, res, next) => {
-  if (req.path === '/ticket' || req.path === '/qr-ticket' || req.path.startsWith('/public/')) {
-    // Pas de CSP stricte sur les pages publiques
-    return helmet({
-      contentSecurityPolicy: false,
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-    })(req, res, next);
-  }
-  return helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })(req, res, next);
-});
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
 // ── CORS ─────────────────────────────────────────────────────────────────────
-const defaultAllowed = [
-  'http://localhost:3000',
-  'http://localhost:8080',
-  'http://localhost:5173',
-  'http://localhost:4173',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:4173',
-  'https://parc-it.vercel.app',
-];
-const envOrigins = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
-  : [];
-const allowedOrigins = Array.from(new Set([...defaultAllowed, ...envOrigins]));
-
 app.use(cors({
-  origin: (origin, callback) => {
-    // Autoriser les requêtes sans origine (scripts et intégrations).
-    if (!origin) return callback(null, true);
-
-    // Si ALLOWED_ORIGINS n'est pas défini explicitement, on autorise tout
-    if (!process.env.ALLOWED_ORIGINS) return callback(null, true);
-
-    return callback(null, allowedOrigins.includes(origin));
-  },
+  origin: checkCorsOrigin,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
@@ -129,22 +157,23 @@ app.use(cors({
 
 
 // ── Rate Limiting ─────────────────────────────────────────────────────────────
-const isDev = process.env.NODE_ENV === 'development';
+const isTest = process.env.NODE_ENV === 'test';
 const limiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
   max: isDev ? 100000 : (parseInt(process.env.RATE_LIMIT_MAX) || 100),
-  skip: () => isDev,
+  skip: () => isDev || isTest,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: 'Trop de requêtes. Réessayez dans quelques minutes.' },
 });
 app.use('/api/', limiter);
 
-// Rate limit pour l'auth
+// Rate limit strict pour l'authentification
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 min
-  max: isDev ? 100000 : 100,
-  skip: () => isDev,
+  max: parseInt(process.env.AUTH_RATE_LIMIT_MAX, 10) || 10,
+  skipSuccessfulRequests: true,
+  skip: () => isTest,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: 'Trop de tentatives de connexion. Réessayez dans 15 minutes.' },
@@ -194,7 +223,7 @@ app.use('/api/logs', logsRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/equipment-requests', equipmentRequestRoutes);
 app.use('/api/public', publicTicketRoutes);
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads/avatars', express.static(path.join(__dirname, 'uploads', 'avatars')));
 app.use('/public', express.static(path.join(__dirname, 'public')));
 
 // ── Formulaire public de soumission de tickets ────────────────────────────────

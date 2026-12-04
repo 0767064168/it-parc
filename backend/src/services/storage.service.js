@@ -76,6 +76,7 @@ async function sendStoredFile(storedPath, res, originalName, mimeType) {
     }
 
     const arrayBuf = await response.arrayBuffer();
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
     res.setHeader('Content-Type', mimeType || 'application/octet-stream');
     res.send(Buffer.from(arrayBuf));
@@ -85,6 +86,7 @@ async function sendStoredFile(storedPath, res, originalName, mimeType) {
   const filePath = path.resolve(storedPath);
   if (!fs.existsSync(filePath)) return false;
 
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
   res.setHeader('Content-Type', mimeType || 'application/octet-stream');
   res.sendFile(filePath);

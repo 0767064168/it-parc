@@ -659,6 +659,11 @@ async function uploadAttachment(req, res) {
 
     const tickets = await query('SELECT * FROM tickets WHERE id = ?', [id]);
     if (!tickets.length) return error(res, 'Ticket introuvable', 404);
+    const ticket = tickets[0];
+
+    if (req.user.role === 'lecteur' && ticket.createur_id !== req.user.id) {
+      return error(res, 'Action interdite sur ce ticket', 403);
+    }
 
     if (!req.file) {
       return error(res, 'Aucun fichier fourni', 400);

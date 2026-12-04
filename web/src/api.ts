@@ -57,6 +57,7 @@ export async function apiRequest<T>(
   try {
     response = await fetch(apiUrl(path, options.query), {
       method: options.method ?? 'GET',
+      credentials: 'include',
       headers,
       body: options.body === undefined
         ? undefined
@@ -115,6 +116,7 @@ export async function apiDownload(
   try {
     response = await fetch(apiUrl(path, options.query), {
       method: options.method ?? 'GET',
+      credentials: 'include',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });

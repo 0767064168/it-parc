@@ -11,6 +11,7 @@ const { query } = require('../config/db');
 const { success, error } = require('../utils/response');
 const logger = require('../utils/logger');
 const { getJwtSecret } = require('../config/auth');
+const { revokeToken, invalidateUserTokens, extractToken } = require('../middlewares/auth');
 
 /**
  * POST /api/auth/login
@@ -73,6 +74,16 @@ async function login(req, res) {
 
     logger.info(`Connexion réussie: ${user.username} (${user.role})`);
 
+    if (typeof res.cookie === 'function') {
+      res.cookie('parc_it_token', token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 8 * 60 * 60 * 1000,
+        path: '/',
+      });
+    }
+
     return success(res, {
       token,
       user: {
@@ -97,6 +108,19 @@ async function login(req, res) {
  */
 async function logout(req, res) {
   try {
+    const token = extractToken(req);
+    if (token) {
+      const decoded = jwt.decode(token);
+      revokeToken(token, decoded?.exp);
+    }
+    if (typeof res.clearCookie === 'function') {
+      res.clearCookie('parc_it_token', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+      });
+    }
     if (req.user) {
       await query(
         'INSERT INTO activity_logs (user_id, action, entity_type, details) VALUES (?, ?, ?, ?)',
@@ -145,6 +169,7 @@ async function changePassword(req, res) {
 
     const hash = await bcrypt.hash(newPassword, 12);
     await query('UPDATE auth_users SET password_hash = ? WHERE id = ?', [hash, req.user.id]);
+    invalidateUserTokens(req.user.id);
 
     await query(
       'INSERT INTO activity_logs (user_id, action, entity_type) VALUES (?, ?, ?)',

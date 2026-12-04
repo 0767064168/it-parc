@@ -18,7 +18,10 @@ router.post('/',
   requireRole('admin'),
   [
     body('username').notEmpty().withMessage('Identifiant requis'),
-    body('password').isLength({ min: 6 }).withMessage('Mot de passe requis (min. 6 caractères)'),
+    body('password')
+      .isLength({ min: 8 }).withMessage('Mot de passe requis (min. 8 caractères)')
+      .matches(/[A-Z]/).withMessage('Le mot de passe doit contenir au moins une majuscule')
+      .matches(/[0-9]/).withMessage('Le mot de passe doit contenir au moins un chiffre'),
     body('role').isIn(['admin', 'technicien', 'lecteur']).withMessage('Rôle invalide'),
     body('nom').notEmpty().withMessage('Nom requis'),
     body('prenom').notEmpty().withMessage('Prénom requis'),
@@ -29,7 +32,7 @@ router.post('/',
     try {
       const bcrypt = require('bcryptjs');
       const { query } = require('../config/db');
-      const { success, error } = require('../utils/response');
+      const { success } = require('../utils/response');
       const hash = await bcrypt.hash(req.body.password, 12);
       await query(
         'INSERT INTO auth_users (username, password_hash, role, nom, prenom, email, actif) VALUES (?, ?, ?, ?, ?, ?, 1)',
@@ -37,8 +40,11 @@ router.post('/',
       );
       return success(res, null, 'Compte créé avec succès', 201);
     } catch (err) {
-      if (err.message && err.message.includes('unique')) return res.status(409).json({ success: false, message: 'Cet identifiant est déjà utilisé' });
-      return res.status(500).json({ success: false, message: err.message || 'Erreur création compte' });
+      if (err.message && err.message.includes('unique')) {
+        return res.status(409).json({ success: false, message: 'Cet identifiant est déjà utilisé' });
+      }
+      require('../utils/logger').error('Erreur création compte:', err);
+      return res.status(500).json({ success: false, message: 'Erreur lors de la création du compte' });
     }
   }
 );
