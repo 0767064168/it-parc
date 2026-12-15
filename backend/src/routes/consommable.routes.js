@@ -17,6 +17,7 @@ router.post('/',
   [
     body('nom').notEmpty().withMessage('Nom requis'),
     body('quantite').optional().isInt({ min: 0 }).withMessage('La quantité doit être un entier positif'),
+    body('stock_initial').optional().isInt({ min: 0 }).withMessage('Le stock initial doit être un entier positif'),
   ],
   validate,
   ctrl.create

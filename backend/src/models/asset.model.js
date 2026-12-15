@@ -8,7 +8,7 @@ const { query, transaction } = require('../config/db');
 /**
  * Liste paginée des assets avec filtres
  */
-async function findAll({ page = 1, limit = 20, type, statut, site, departement, search, archived = false }) {
+async function findAll({ page = 1, limit = 20, type, statut, site, departement, search, archived = false, assigned }) {
   const offset = (page - 1) * limit;
   const conditions = [archived ? 'a.deleted_at IS NOT NULL' : 'a.deleted_at IS NULL'];
   const params = [];
@@ -17,6 +17,8 @@ async function findAll({ page = 1, limit = 20, type, statut, site, departement, 
   if (statut)      { conditions.push('a.statut = ?');       params.push(statut); }
   if (site)        { conditions.push('a.site = ?');         params.push(site); }
   if (departement) { conditions.push('a.departement = ?'); params.push(departement); }
+  if (assigned === 'true' || assigned === '1') { conditions.push('af.id IS NOT NULL'); }
+  if (assigned === 'false' || assigned === '0') { conditions.push('af.id IS NULL'); }
   if (search) {
     conditions.push('(a.`Nom Machine` LIKE ? OR a.serial_number LIKE ? OR a.marque LIKE ? OR a.modele LIKE ? OR CONCAT(u.nom, " ", u.prenom) LIKE ?)');
     const s = `%${search}%`;
@@ -143,10 +145,80 @@ async function search(q, limit = 20) {
 }
 
 /**
+ * Synchronise l'utilisateur affecté à un asset depuis le formulaire inventaire
+ */
+async function syncAssetUser(conn, assetId, utilisateurActuel, site = null, departement = null) {
+  if (utilisateurActuel === undefined) return;
+  const text = typeof utilisateurActuel === 'string' ? utilisateurActuel.trim() : '';
+
+  const [currentAff] = await conn.execute(
+    `SELECT af.id, u.nom, u.prenom
+     FROM affectations af
+     JOIN utilisateurs u ON u.id = af.user_id
+     WHERE af.asset_id = ? AND af.actif = 1
+     LIMIT 1`,
+    [assetId]
+  );
+
+  if (!text) {
+    if (currentAff.length > 0) {
+      await conn.execute(
+        'UPDATE affectations SET actif = 0, date_retrait = CURRENT_DATE WHERE asset_id = ? AND actif = 1',
+        [assetId]
+      );
+    }
+    return;
+  }
+
+  if (currentAff.length > 0) {
+    const existingFull = `${currentAff[0].prenom || ''} ${currentAff[0].nom || ''}`.trim().toLowerCase();
+    const existingRev = `${currentAff[0].nom || ''} ${currentAff[0].prenom || ''}`.trim().toLowerCase();
+    if (existingFull === text.toLowerCase() || existingRev === text.toLowerCase()) {
+      return;
+    }
+  }
+
+  const [foundUsers] = await conn.execute(
+    `SELECT id FROM utilisateurs
+     WHERE LOWER(TRIM(CONCAT(COALESCE(prenom, ''), ' ', COALESCE(nom, '')))) = LOWER(?)
+        OR LOWER(TRIM(CONCAT(COALESCE(nom, ''), ' ', COALESCE(prenom, '')))) = LOWER(?)
+        OR LOWER(nom) = LOWER(?)
+     LIMIT 1`,
+    [text, text, text]
+  );
+
+  let userId;
+  if (foundUsers.length > 0) {
+    userId = foundUsers[0].id;
+  } else {
+    const parts = text.split(/\s+/).filter(Boolean);
+    const prenom = parts.length > 1 ? parts[0] : '';
+    const nom = parts.length > 1 ? parts.slice(1).join(' ') : parts[0];
+    const [userRes] = await conn.execute(
+      'INSERT INTO utilisateurs (nom, prenom, departement, site) VALUES (?, ?, ?, ?)',
+      [nom, prenom, departement || null, site || null]
+    );
+    userId = userRes.insertId;
+  }
+
+  await conn.execute(
+    'UPDATE affectations SET actif = 0, date_retrait = CURRENT_DATE WHERE asset_id = ? AND actif = 1',
+    [assetId]
+  );
+  await conn.execute(
+    'INSERT INTO affectations (asset_id, user_id, date_attribution, motif, actif) VALUES (?, ?, CURRENT_DATE, ?, 1)',
+    [assetId, userId, 'Affecté depuis le formulaire Inventaire du parc']
+  );
+}
+
+/**
  * Créer un asset avec ses sous-tables
  */
 async function create(data) {
   const { asset, specs, securite, couts } = data;
+  const utilisateurActuel = data.utilisateur_actuel !== undefined
+    ? data.utilisateur_actuel
+    : asset?.utilisateur_actuel;
 
   return transaction(async (conn) => {
     const [result] = await conn.execute(`
@@ -159,6 +231,8 @@ async function create(data) {
     ]);
 
     const assetId = result.insertId;
+
+    await syncAssetUser(conn, assetId, utilisateurActuel, asset.site, asset.departement);
 
     if (specs) {
       await conn.execute(`
@@ -195,23 +269,31 @@ async function create(data) {
  */
 async function update(id, data) {
   const { asset, specs, securite, couts } = data;
+  const utilisateurActuel = data.utilisateur_actuel !== undefined
+    ? data.utilisateur_actuel
+    : asset?.utilisateur_actuel;
 
   return transaction(async (conn) => {
     if (asset && Object.keys(asset).length > 0) {
       const dbAsset = {};
       for (const [key, val] of Object.entries(asset)) {
+        if (key === 'utilisateur_actuel') continue;
         if (key === 'asset_tag') {
           dbAsset['Nom Machine'] = val;
         } else {
           dbAsset[key] = val;
         }
       }
-      const fields = Object.keys(dbAsset).map(k => `\`${k}\` = ?`).join(', ');
-      await conn.execute(
-        `UPDATE assets SET ${fields}, updated_at = NOW() WHERE id = ?`,
-        [...Object.values(dbAsset), id]
-      );
+      if (Object.keys(dbAsset).length > 0) {
+        const fields = Object.keys(dbAsset).map(k => `\`${k}\` = ?`).join(', ');
+        await conn.execute(
+          `UPDATE assets SET ${fields}, updated_at = NOW() WHERE id = ?`,
+          [...Object.values(dbAsset), id]
+        );
+      }
     }
+
+    await syncAssetUser(conn, id, utilisateurActuel, asset?.site, asset?.departement);
 
     if (specs) {
       await conn.execute(`

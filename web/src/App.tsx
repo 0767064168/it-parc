@@ -3,12 +3,10 @@ import {
   Activity,
   Archive,
   ArrowDownToLine,
-  ArrowLeftRight,
   Bell,
   BookOpen,
   Boxes,
   BriefcaseBusiness,
-  ChartNoAxesCombined,
   ChevronDown,
   CircleAlert,
   CircleHelp,
@@ -17,7 +15,6 @@ import {
   FileUp,
   HardDrive,
   Laptop,
-  LayoutDashboard,
   LifeBuoy,
   LogOut,
   Menu,
@@ -28,7 +25,6 @@ import {
   Settings,
   ShieldCheck,
   Ticket,
-  Users,
   X,
   Sun,
   Moon,
@@ -56,10 +52,6 @@ import {
   ScanLine,
   PenTool,
   Coins,
-  ClipboardCheck,
-  ClipboardList,
-  ShieldAlert,
-  UserCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -67,7 +59,17 @@ import { apiDownload, apiRequest } from './api';
 import { useAuth } from './auth';
 import { QrScannerModal, BatchQrLabelsModal, SignaturePadModal, CsvImportAssetsModal, AuditsPage, ActivityLogsPage, MonEspacePage, SettingsPage, downloadAssetImportCsvTemplate, downloadAssetImportExcelTemplate } from './AuditAndTools';
 import { EquipmentRequestsPage } from './EquipmentRequests';
-import { enqueueOfflineAction, getOfflineQueue, syncOfflineQueue, OFFLINE_QUEUE_EVENT } from './offlineQueue';
+import { getOfflineQueue, syncOfflineQueue, OFFLINE_QUEUE_EVENT } from './offlineQueue';
+import {
+  modules,
+  navigation,
+  pageTitles,
+  asRecord,
+  extractRows,
+  getPath,
+  cellText,
+} from './moduleDefinitions';
+import { CreateItemDialog } from './components/CreateItemDialog';
 
 type DashboardData = {
   totaux?: Record<string, number>;
@@ -127,302 +129,6 @@ function exportToCsv(filename: string, columns: Array<{ key: string; label: stri
   a.click();
   URL.revokeObjectURL(url);
   a.remove();
-}
-
-type NavigationItem = {
-  label: string;
-  path: string;
-  icon: LucideIcon;
-};
-
-type ModuleDefinition = {
-  title: string;
-  subtitle: string;
-  endpoint: string;
-  columns: Array<{ key: string; label: string }>;
-  canSearch?: boolean;
-  paginated?: boolean;
-  createFields?: FormFieldDefinition[];
-  adminOnlyCreate?: boolean;
-  editFields?: FormFieldDefinition[];
-  adminOnlyDelete?: boolean;
-  wrapAsset?: boolean;
-};
-
-type FormFieldDefinition = {
-  name: string;
-  label: string;
-  type?: 'text' | 'email' | 'password' | 'number' | 'date' | 'textarea' | 'select' | 'checkbox';
-  required?: boolean;
-  options?: string[];
-  placeholder?: string;
-};
-
-const assetFormFields: FormFieldDefinition[] = [
-  { name: 'asset_tag', label: 'Nom Machine / Référence (ex: ÉQUIPEMENT-SOCIÉTÉ-DÉPARTEMENT-NOM)', required: true, placeholder: 'ÉQUIPEMENT-SOCIÉTÉ-DÉPARTEMENT-NOM' },
-  { name: 'serial_number', label: 'Numéro de série (S/N)', placeholder: 'Ex: 5CD1234ABC' },
-  { name: 'type', label: 'Type d’équipement', type: 'select', options: ['laptop', 'desktop', 'pax_terminal', 'ecran', 'imprimante', 'telephone', 'tablette', 'serveur', 'reseau'], required: true },
-  { name: 'marque', label: 'Marque', required: true, placeholder: 'Dell, HP, Lenovo, Apple…' },
-  { name: 'modele', label: 'Modèle', placeholder: 'Latitude 5540, EliteBook…' },
-  { name: 'site', label: 'Site / Localisation', type: 'select', options: ['BOUAKE', 'ABIDJAN', 'BOUAFLE', 'KATIOLA', 'AZAGUIE', 'DJEBOA', 'YAMOUSSOUKRO'] },
-  { name: 'departement', label: 'Département', type: 'select', options: ['Direction IT', 'CAJOOMA', 'COMPTABILITE', 'Commercial', 'RH', 'Logistique', 'Direction Générale'] },
-  { name: 'statut', label: 'Statut', type: 'select', options: ['en_service', 'en_stock', 'en_maintenance', 'hors_service', 'reforme'] },
-  { name: 'specs.cpu', label: 'Processeur (CPU)', placeholder: 'Intel Core i5 / i7, Ryzen…' },
-  { name: 'specs.ram', label: 'Mémoire RAM', placeholder: '8 Go, 16 Go, 32 Go…' },
-  { name: 'specs.stockage', label: 'Disque / Stockage', placeholder: '256 Go SSD, 512 Go NVMe…' },
-  { name: 'specs.os', label: 'Système d’exploitation (OS)', placeholder: 'Windows 11 Pro, Windows 10…' },
-  { name: 'specs.version_os', label: 'Version OS', placeholder: '23H2, 22H2…' },
-  { name: 'specs.hostname', label: 'Nom réseau (Hostname)' },
-  { name: 'specs.ip_address', label: 'Adresse IP', placeholder: '192.168.1.x' },
-  { name: 'specs.mac_address', label: 'Adresse MAC', placeholder: 'AA:BB:CC:DD:EE:FF' },
-  { name: 'specs.imei', label: 'IMEI (si mobile / terminal PAX)' },
-  { name: 'couts.prix', label: 'Prix d’acquisition (XOF)', type: 'number', placeholder: 'Ex: 650000' },
-  { name: 'couts.date_acquisition', label: 'Date d’acquisition', type: 'date' },
-  { name: 'couts.fin_garantie', label: 'Date de fin de garantie', type: 'date' },
-  { name: 'couts.fournisseur', label: 'Fournisseur', placeholder: 'Nom du prestataire / vendeur' },
-  { name: 'couts.bon_commande', label: 'N° Bon de commande' },
-  { name: 'securite.defender', label: 'Microsoft Defender actif', type: 'checkbox' },
-  { name: 'securite.edr', label: 'Agent EDR déployé', type: 'checkbox' },
-  { name: 'securite.intune', label: 'Enrôlé Microsoft Intune', type: 'checkbox' },
-  { name: 'securite.entra_id', label: 'Joint à Entra ID (Azure AD)', type: 'checkbox' },
-  { name: 'securite.bitlocker', label: 'Chiffrement BitLocker actif', type: 'checkbox' },
-  { name: 'securite.onedrive', label: 'Sauvegarde OneDrive active', type: 'checkbox' },
-  { name: 'notes', label: 'Notes ou observations', type: 'textarea' },
-];
-
-const modules: Record<string, ModuleDefinition> = {
-  '/assets': {
-    title: 'Inventaire du parc',
-    subtitle: 'Équipements informatiques',
-    endpoint: '/assets',
-    canSearch: true,
-    paginated: true,
-    wrapAsset: true,
-    createFields: assetFormFields,
-    editFields: assetFormFields,
-    adminOnlyDelete: true,
-    columns: [
-      { key: 'asset_tag', label: 'Référence' }, { key: 'serial_number', label: 'N° Série' },
-      { key: 'type', label: 'Type' }, { key: 'marque', label: 'Marque' },
-      { key: 'modele', label: 'Modèle' }, { key: 'site', label: 'Site' },
-      { key: 'statut', label: 'État' },
-    ],
-  },
-  '/affectations': {
-    title: 'Affectations', subtitle: 'Attribution et décharge de matériel', endpoint: '/affectations',
-    canSearch: true, paginated: true,
-    columns: [
-      { key: 'asset.asset_tag', label: 'Nom Machine' },
-      { key: 'user.nom', label: 'Nom Utilisateur' },
-      { key: 'user.prenom', label: 'Prénom' },
-      { key: 'user.departement', label: 'Département' },
-      { key: 'user.site', label: 'Site / Localisation' },
-      { key: 'date_attribution', label: 'Date d’attribution' },
-      { key: 'date_retrait', label: 'Date de retrait' },
-      { key: 'actif', label: 'Statut' },
-    ],
-    createFields: [
-      { name: 'asset_id', label: 'ID ou Référence Équipement', type: 'number', required: true, placeholder: 'Ex: 1' },
-      { name: 'nom', label: 'Nom Utilisateur Actuel', required: true, placeholder: 'Ex: OUATTARA' },
-      { name: 'prenom', label: 'Prénom Utilisateur', required: true, placeholder: 'Ex: MIGNINIBIN MARCEL' },
-      { name: 'departement', label: 'Département', type: 'select', options: ['Direction IT', 'CAJOOMA', 'COMPTABILITE', 'Commercial', 'RH', 'Logistique', 'Direction Générale'] },
-      { name: 'site', label: 'Site / Localisation', type: 'select', options: ['BOUAKE', 'ABIDJAN', 'BOUAFLE', 'KATIOLA', 'AZAGUIE', 'DJEBOA', 'YAMOUSSOUKRO'] },
-      { name: 'date_attribution', label: 'Date d’attribution', type: 'date', required: true },
-      { name: 'ancien_utilisateur', label: 'Ancien Utilisateur (si réattribution)', placeholder: 'Nom et prénom' },
-      { name: 'motif', label: 'Motif / Bon de commande / Notes', type: 'textarea', placeholder: 'N° Bon de commande, motif d\'attribution…' },
-    ],
-    editFields: [
-      { name: 'nom', label: 'Nom utilisateur', required: true },
-      { name: 'prenom', label: 'Prénom utilisateur', required: true },
-      { name: 'departement', label: 'Département', type: 'select', options: ['Direction IT', 'CAJOOMA', 'COMPTABILITE', 'Commercial', 'RH', 'Logistique', 'Direction Générale'] },
-      { name: 'site', label: 'Site / Localisation', type: 'select', options: ['BOUAKE', 'ABIDJAN', 'BOUAFLE', 'KATIOLA', 'AZAGUIE', 'DJEBOA', 'YAMOUSSOUKRO'] },
-      { name: 'date_attribution', label: 'Date d’attribution', type: 'date', required: true },
-      { name: 'date_retrait', label: 'Date de retrait', type: 'date' },
-      { name: 'motif', label: 'Motif / Notes', type: 'textarea' },
-      { name: 'actif', label: 'Affectation active', type: 'checkbox' },
-    ],
-  },
-  '/tickets': {
-    title: 'Tickets IT', subtitle: 'Demandes et incidents', endpoint: '/tickets', canSearch: true,
-    paginated: true,
-    columns: [
-      { key: 'numero', label: 'Numéro' }, { key: 'titre', label: 'Sujet' },
-      { key: 'type', label: 'Type' }, { key: 'priorite', label: 'Priorité' },
-      { key: 'statut', label: 'État' }, { key: 'technicien_username', label: 'Technicien' },
-      { key: 'asset_tag', label: 'Équipement' }, { key: 'site', label: 'Site' },
-      { key: 'sla_deadline', label: 'Échéance SLA' }, { key: 'created_at', label: 'Créé le' },
-    ],
-    createFields: [
-      { name: 'titre', label: 'Sujet du ticket', required: true, placeholder: 'Ex: Problème d\'écran, mot de passe…' },
-      { name: 'type', label: 'Type de ticket', type: 'select', options: ['incident', 'demande', 'assistance', 'panne_materielle'], required: true },
-      { name: 'priorite', label: 'Niveau de priorité', type: 'select', options: ['basse', 'moyenne', 'haute', 'critique'], required: true },
-      { name: 'asset_id', label: 'Identifiant équipement concerné (optionnel)', type: 'number' },
-      { name: 'description', label: 'Description détaillée', type: 'textarea', required: true, placeholder: 'Décrivez précisément le problème ou le besoin…' },
-    ],
-    editFields: [
-      { name: 'titre', label: 'Sujet du ticket', required: true },
-      { name: 'statut', label: 'État d’avancement', type: 'select', options: ['ouvert', 'en_cours', 'en_attente', 'resolu', 'ferme', 'annule'] },
-      { name: 'priorite', label: 'Niveau de priorité', type: 'select', options: ['critique', 'haute', 'moyenne', 'basse'] },
-      { name: 'type', label: 'Type de ticket', type: 'select', options: ['incident', 'demande', 'assistance', 'panne_materielle', 'maintenance'] },
-      { name: 'description', label: 'Description', type: 'textarea', required: true },
-    ],
-  },
-  '/licences': {
-    title: 'Licences', subtitle: 'Logiciels et abonnements', endpoint: '/licences', canSearch: true,
-    columns: [
-      { key: 'nom', label: 'Logiciel' }, { key: 'editeur', label: 'Éditeur' },
-      { key: 'quota_max', label: 'Quota' }, { key: 'date_expiration', label: 'Expiration' },
-      { key: 'cout', label: 'Coût' },
-    ],
-    adminOnlyCreate: true,
-    adminOnlyDelete: true,
-    createFields: [
-      { name: 'nom', label: 'Nom du logiciel', required: true },
-      { name: 'editeur', label: 'Éditeur' },
-      { name: 'cle_activation', label: 'Clé d’activation' },
-      { name: 'date_expiration', label: 'Date d’expiration', type: 'date' },
-      { name: 'quota_max', label: 'Nombre de licences', type: 'number' },
-      { name: 'cout', label: 'Coût', type: 'number' },
-      { name: 'notes', label: 'Notes', type: 'textarea' },
-    ],
-    editFields: [
-      { name: 'nom', label: 'Nom du logiciel', required: true },
-      { name: 'editeur', label: 'Éditeur' },
-      { name: 'cle_activation', label: 'Clé d’activation' },
-      { name: 'date_expiration', label: 'Date d’expiration', type: 'date' },
-      { name: 'quota_max', label: 'Nombre de licences', type: 'number' },
-      { name: 'cout', label: 'Coût', type: 'number' },
-      { name: 'notes', label: 'Notes', type: 'textarea' },
-    ],
-  },
-  '/consommables': {
-    title: 'Consommables', subtitle: 'Stocks et mouvements', endpoint: '/consommables', canSearch: true,
-    columns: [
-      { key: 'nom', label: 'Consommable' }, { key: 'categorie', label: 'Catégorie' },
-      { key: 'quantite', label: 'Quantité' }, { key: 'seuil_alerte', label: 'Seuil d’alerte' },
-      { key: 'emplacement', label: 'Emplacement' },
-    ],
-    createFields: [
-      { name: 'nom', label: 'Nom du consommable', required: true },
-      { name: 'categorie', label: 'Catégorie' },
-      { name: 'quantite', label: 'Quantité initiale', type: 'number' },
-      { name: 'seuil_alerte', label: 'Seuil d’alerte', type: 'number' },
-      { name: 'emplacement', label: 'Emplacement' },
-    ],
-    editFields: [
-      { name: 'nom', label: 'Nom du consommable', required: true },
-      { name: 'categorie', label: 'Catégorie' },
-      { name: 'quantite', label: 'Quantité en stock', type: 'number', required: true },
-      { name: 'seuil_alerte', label: 'Seuil d’alerte', type: 'number' },
-      { name: 'emplacement', label: 'Emplacement' },
-    ],
-  },
-  '/maintenances': {
-    title: 'Maintenances', subtitle: 'Interventions et planning', endpoint: '/maintenances',
-    columns: [
-      { key: 'asset.asset_tag', label: 'Équipement' }, { key: 'date_prevue', label: 'Date prévue' },
-      { key: 'type', label: 'Type' }, { key: 'description', label: 'Description' },
-      { key: 'statut', label: 'État' },
-    ],
-    createFields: [
-      { name: 'asset_id', label: 'Équipement concerné', type: 'number', required: true },
-      { name: 'date_prevue', label: 'Date prévue', type: 'date', required: true },
-      { name: 'type', label: 'Type d’intervention', type: 'select', options: ['preventive', 'corrective', 'evolutive'], required: true },
-      { name: 'statut', label: 'État initial', type: 'select', options: ['planifiee', 'en_cours', 'terminee', 'annulee'] },
-      { name: 'description', label: 'Description des travaux', type: 'textarea', required: true },
-      { name: 'technicien_id', label: 'Identifiant technicien', type: 'number' },
-      { name: 'cout', label: 'Coût (XOF)', type: 'number' },
-    ],
-    editFields: [
-      { name: 'date_prevue', label: 'Date prévue', type: 'date', required: true },
-      { name: 'statut', label: 'État de la maintenance', type: 'select', options: ['planifiee', 'en_cours', 'terminee', 'annulee'] },
-      { name: 'type', label: 'Type d’intervention', type: 'select', options: ['preventive', 'corrective', 'evolutive'] },
-      { name: 'description', label: 'Description des travaux', type: 'textarea', required: true },
-      { name: 'cout', label: 'Coût', type: 'number' },
-    ],
-  },
-  '/wiki': {
-    title: 'Base de connaissances', subtitle: 'Guides et procédures IT', endpoint: '/wiki', canSearch: true,
-    columns: [
-      { key: 'titre', label: 'Titre' }, { key: 'categorie', label: 'Catégorie' },
-      { key: 'auteur_nom', label: 'Auteur' }, { key: 'updated_at', label: 'Mis à jour' },
-    ],
-    createFields: [
-      { name: 'titre', label: 'Titre de l’article', required: true },
-      { name: 'categorie', label: 'Catégorie' },
-      { name: 'contenu', label: 'Contenu', type: 'textarea', required: true },
-      { name: 'est_public', label: 'Article public', type: 'checkbox' },
-    ],
-  },
-  '/users': {
-    title: 'Gestion des Accès', subtitle: 'Comptes applicatifs (Admin, Technicien, Lecteur)', endpoint: '/users', canSearch: true,
-    columns: [
-      { key: 'username', label: 'Identifiant' },
-      { key: 'role', label: 'Rôle applicatif' },
-      { key: 'nom', label: 'Nom' },
-      { key: 'prenom', label: 'Prénom' },
-      { key: 'email', label: 'Adresse e-mail' },
-      { key: 'actif', label: 'État du compte' },
-    ],
-    adminOnlyCreate: true,
-    createFields: [
-      { name: 'username', label: 'Identifiant de connexion', required: true, placeholder: 'Ex: j.dupont' },
-      { name: 'password', label: 'Mot de passe temporaire', type: 'password', required: true, placeholder: 'Min. 8 caractères (1 maj., 1 chiffre)' },
-      { name: 'role', label: 'Rôle du compte', type: 'select', options: ['lecteur', 'technicien', 'admin'], required: true },
-      { name: 'nom', label: 'Nom de famille', required: true },
-      { name: 'prenom', label: 'Prénom', required: true },
-      { name: 'email', label: 'Adresse e-mail professionnelle', type: 'email' },
-    ],
-    editFields: [
-      { name: 'username', label: 'Identifiant de connexion', required: true },
-      { name: 'password', label: 'Nouveau mot de passe (optionnel)', type: 'password', placeholder: 'Laisser vide pour conserver l’actuel' },
-      { name: 'role', label: 'Rôle du compte', type: 'select', options: ['lecteur', 'technicien', 'admin'], required: true },
-      { name: 'nom', label: 'Nom de famille', required: true },
-      { name: 'prenom', label: 'Prénom', required: true },
-      { name: 'email', label: 'Adresse e-mail professionnelle', type: 'email' },
-      { name: 'actif', label: 'Compte actif', type: 'checkbox' },
-    ],
-  },
-};
-
-const navigation: NavigationItem[] = [
-  { label: 'Tableau de bord', path: '/', icon: LayoutDashboard },
-  { label: 'Mon Espace IT', path: '/mes-equipements', icon: UserCheck },
-  { label: 'Demandes de matériel', path: '/demandes-materiel', icon: ClipboardList },
-  { label: 'Inventaire du parc', path: '/assets', icon: Laptop },
-  { label: 'Affectations', path: '/affectations', icon: ArrowLeftRight },
-  { label: 'Tickets IT', path: '/tickets', icon: Ticket },
-  { label: 'Licences', path: '/licences', icon: ShieldCheck },
-  { label: 'Consommables', path: '/consommables', icon: Package },
-  { label: 'Maintenances', path: '/maintenances', icon: Activity },
-  { label: 'Audits & Inventaire', path: '/audits', icon: ClipboardCheck },
-  { label: 'Base de connaissances', path: '/wiki', icon: BookOpen },
-  { label: 'Gestion des Accès', path: '/users', icon: Users },
-  { label: 'Journal d\'Audit', path: '/logs', icon: ShieldAlert },
-  { label: 'Paramètres DSI', path: '/settings', icon: Settings },
-  { label: 'Rapports', path: '/reports', icon: ChartNoAxesCombined },
-  { label: 'Recherche globale', path: '/search', icon: Search },
-  { label: 'Import / Export', path: '/import-export', icon: ArrowDownToLine },
-];
-
-const pageTitles: Record<string, { title: string; subtitle: string; icon: LucideIcon }> = {
-  ...Object.fromEntries(Object.entries(modules).map(([path, module]) => [path, {
-    title: module.title,
-    subtitle: module.subtitle,
-    icon: navigationIcon(path),
-  }])),
-  '/mes-equipements': { title: 'Mon Espace IT', subtitle: 'Mes équipements attribués et signalement rapide', icon: UserCheck },
-  '/demandes-materiel': { title: 'Demandes de matériel', subtitle: 'Soumission, validation et suivi des demandes', icon: ClipboardList },
-  '/audits': { title: 'Audits & Inventaire', subtitle: 'Campagnes d\'inventaire physique et pointage terrain', icon: ClipboardCheck },
-  '/logs': { title: 'Journal d\'Audit', subtitle: 'Traçabilité des actions et alertes e-mail', icon: ShieldAlert },
-  '/settings': { title: 'Paramètres DSI', subtitle: 'Règles d\'amortissement, seuils et messagerie SMTP', icon: Settings },
-  '/reports': { title: 'Rapports', subtitle: 'Indicateurs et analyses', icon: ChartNoAxesCombined },
-  '/search': { title: 'Recherche globale', subtitle: 'Retrouver rapidement une information', icon: Search },
-  '/import-export': { title: 'Import / Export', subtitle: 'Échanger les données du parc', icon: ArrowDownToLine },
-};
-
-function navigationIcon(path: string): LucideIcon {
-  return navigation.find((item) => item.path === path)?.icon ?? BriefcaseBusiness;
 }
 
 function initials(name?: string, username?: string) {
@@ -1226,79 +932,6 @@ function EmptyState({ text }: { text: string }) {
   return <div className="empty-state"><Archive size={19} /><span>{text}</span></div>;
 }
 
-function getEditFieldValue(record: Record<string, unknown>, field: FormFieldDefinition) {
-  const asset = asRecord(record.asset);
-  const user = asRecord(record.user);
-  const values: Record<string, unknown> = {
-    asset_tag: record.asset_tag ?? record['Nom Machine'],
-    asset_id: record.asset_id ?? asset?.id,
-    nom: record.user_nom ?? user?.nom ?? record.nom,
-    prenom: record.user_prenom ?? user?.prenom ?? record.prenom,
-    departement: record.departement ?? user?.departement,
-    site: record.site ?? user?.site,
-  };
-  let value = values[field.name] ?? record[field.name];
-  if (value === undefined && field.name.includes('.')) {
-    const [section, key] = field.name.split('.');
-    const sectionObj = asRecord(record[section]);
-    value = sectionObj?.[key] ?? record[key];
-  }
-  if (field.type === 'checkbox') return value === true || value === 1 || value === '1';
-  if (value === null || value === undefined) return '';
-  const text = String(value);
-  return field.type === 'date' ? text.slice(0, 10) : text;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
-
-function extractRows(value: unknown, depth = 0): Record<string, unknown>[] {
-  if (depth > 3) return [];
-  if (Array.isArray(value)) return value.map(asRecord).filter((row): row is Record<string, unknown> => row !== null);
-  const record = asRecord(value);
-  if (!record) return [];
-  for (const key of ['items', 'rows', 'results', 'data']) {
-    if (Array.isArray(record[key])) return extractRows(record[key], depth + 1);
-  }
-  for (const key of ['data', 'result']) {
-    if (record[key] !== undefined) {
-      const nested = extractRows(record[key], depth + 1);
-      if (nested.length) return nested;
-    }
-  }
-  return [];
-}
-
-function getPath(record: Record<string, unknown>, path: string): unknown {
-  const direct = record[path];
-  if (direct !== undefined) return direct;
-  const nested = path.split('.').reduce<unknown>((value, key) => asRecord(value)?.[key], record);
-  if (nested !== undefined) return nested;
-  if (path === 'asset.asset_tag') return record.asset_tag ?? record['Nom Machine'] ?? record.nom_machine;
-  if (path === 'user.nom') return record.user_nom ?? record.nom ?? record.utilisateur_nom;
-  if (path === 'user.prenom') return record.user_prenom ?? record.prenom;
-  if (path === 'user.departement') return record.departement ?? record.user_dept;
-  if (path === 'user.site') return record.site ?? record.user_site;
-  return undefined;
-}
-
-function cellText(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—';
-  if (typeof value === 'boolean') return value ? 'Oui' : 'Non';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return value.toLocaleString('fr-FR');
-  if (Array.isArray(value)) return value.map(cellText).join(', ');
-  const object = asRecord(value);
-  if (object) {
-    const name = [object.prenom, object.nom].filter((part): part is string => typeof part === 'string').join(' ');
-    return name || String(object.asset_tag ?? object.nom_machine ?? object.titre ?? object.id ?? '—');
-  }
-  return String(value);
-}
-
 function formatDateTime(value: unknown) {
   if (value === null || value === undefined || value === '') return '—';
   const date = new Date(String(value));
@@ -1321,6 +954,8 @@ function ModulePage({ path }: { path: string }) {
   const [siteFilter, setSiteFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [statutFilterState, setStatutFilterState] = useState('');
+  const [assignedFilter, setAssignedFilter] = useState('');
+  const [adjustingStockId, setAdjustingStockId] = useState<number | null>(null);
   const [ticketStatusFilter, setTicketStatusFilter] = useState('');
   const [ticketPriorityFilter, setTicketPriorityFilter] = useState('');
   const [ticketTypeFilter, setTicketTypeFilter] = useState('');
@@ -1606,6 +1241,41 @@ function ModulePage({ path }: { path: string }) {
     }
   }
 
+  async function handleAdjustStock(row: Record<string, unknown>, diff: number) {
+    const id = Number(row.id);
+    if (!Number.isInteger(id) || id <= 0) return;
+    const label = String(row.nom ?? `#${id}`);
+    setAdjustingStockId(id);
+    setError('');
+    try {
+      const updated = await apiRequest<Record<string, unknown>>(`/consommables/${id}/adjust`, {
+        method: 'PATCH',
+        token,
+        body: { diff },
+      });
+      setSelectedRow((cur) => (
+        cur && Number(cur.id) === id
+          ? {
+              ...cur,
+              quantite: updated?.quantite ?? (Number(cur.quantite ?? 0) + diff),
+              stock_entree: updated?.stock_entree ?? (diff > 0 ? Number(cur.stock_entree ?? 0) + diff : cur.stock_entree),
+              stock_sortie: updated?.stock_sortie ?? (diff < 0 ? Number(cur.stock_sortie ?? 0) + Math.abs(diff) : cur.stock_sortie),
+            }
+          : cur
+      ));
+      setSuccessMessage(
+        diff > 0
+          ? `Entrée (+${diff}) enregistrée pour « ${label} ».`
+          : `Sortie (${diff}) enregistrée pour « ${label} ».`
+      );
+      setRefreshKey((current) => current + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'La mise à jour du stock a échoué.');
+    } finally {
+      setAdjustingStockId(null);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -1622,6 +1292,7 @@ function ModulePage({ path }: { path: string }) {
         ...(siteFilter ? { site: siteFilter } : {}),
         ...(deptFilter ? { departement: deptFilter } : {}),
         ...(path === '/assets' && showArchived ? { archived: 'true' } : {}),
+        ...(path === '/assets' && assignedFilter ? { assigned: assignedFilter } : {}),
         ...(definition.canSearch && submittedQuery ? { search: submittedQuery } : {}),
       },
     }).then((result) => {
@@ -1632,7 +1303,7 @@ function ModulePage({ path }: { path: string }) {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [definition, path, page, pageLimit, refreshKey, statusFilter, statutFilterState, ticketStatusFilter, ticketPriorityFilter, ticketTypeFilter, siteFilter, deptFilter, showArchived, submittedQuery, token]);
+  }, [definition, path, page, pageLimit, refreshKey, statusFilter, statutFilterState, assignedFilter, ticketStatusFilter, ticketPriorityFilter, ticketTypeFilter, siteFilter, deptFilter, showArchived, submittedQuery, token]);
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1879,6 +1550,55 @@ function ModulePage({ path }: { path: string }) {
                     <QrCode size={15} /> Étiquette QR Code
                   </button>
                 </>
+              )}
+              {canEdit && selectedRow && path === '/consommables' && (
+                <>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                    disabled={adjustingStockId === Number(selectedRow.id) || Number(selectedRow.quantite ?? 0) <= 0}
+                    onClick={() => void handleAdjustStock(selectedRow, -1)}
+                  >
+                    - Sortie (-1)
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                    disabled={adjustingStockId === Number(selectedRow.id)}
+                    onClick={() => void handleAdjustStock(selectedRow, 1)}
+                  >
+                    + Entrée (+1)
+                  </button>
+                </>
+              )}
+              {canEdit && selectedRow && path === '/assets' && Boolean(selectedRow.utilisateur_actuel) && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  onClick={async () => {
+                    const id = Number(selectedRow.id);
+                    if (!Number.isInteger(id) || id <= 0) return;
+                    const label = String(selectedRow.asset_tag ?? selectedRow['Nom Machine'] ?? `#${id}`);
+                    if (!window.confirm(`Libérer l’équipement « ${label} » de l’utilisateur ${String(selectedRow.utilisateur_actuel)} ?`)) return;
+                    try {
+                      await apiRequest<unknown>(`/assets/${id}`, {
+                        method: 'PUT',
+                        token,
+                        body: { asset: {}, utilisateur_actuel: null },
+                      });
+                      setSelectedRow(null);
+                      setSuccessMessage(`Équipement « ${label} » libéré.`);
+                      setRefreshKey((current) => current + 1);
+                    } catch (reason) {
+                      setError(reason instanceof Error ? reason.message : 'Impossible de libérer cet équipement.');
+                    }
+                  }}
+                >
+                  <RotateCcw size={15} /> Libérer l’utilisateur
+                </button>
               )}
               {canEdit && selectedRow && (
                 <button
@@ -2201,24 +1921,38 @@ function ModulePage({ path }: { path: string }) {
             </div>
 
             {path === '/assets' && (
-              <div className="filter-group">
-                <span className="filter-label">Statut :</span>
-                <select
-                  className="filter-select"
-                  value={statutFilterState}
-                  onChange={(e) => { setStatutFilterState(e.target.value); setPage(1); }}
-                >
-                  <option value="">Tous les statuts</option>
-                  <option value="en_service">En service</option>
-                  <option value="en_stock">En stock</option>
-                  <option value="en_maintenance">En maintenance</option>
-                  <option value="hors_service">Hors service</option>
-                  <option value="reforme">Réformé</option>
-                </select>
-              </div>
+              <>
+                <div className="filter-group">
+                  <span className="filter-label">Statut :</span>
+                  <select
+                    className="filter-select"
+                    value={statutFilterState}
+                    onChange={(e) => { setStatutFilterState(e.target.value); setPage(1); }}
+                  >
+                    <option value="">Tous les statuts</option>
+                    <option value="en_service">En service</option>
+                    <option value="en_stock">En stock</option>
+                    <option value="en_maintenance">En maintenance</option>
+                    <option value="hors_service">Hors service</option>
+                    <option value="reforme">Réformé</option>
+                  </select>
+                </div>
+                <div className="filter-group">
+                  <span className="filter-label">Attribution :</span>
+                  <select
+                    className="filter-select"
+                    value={assignedFilter}
+                    onChange={(e) => { setAssignedFilter(e.target.value); setPage(1); }}
+                  >
+                    <option value="">Tous</option>
+                    <option value="true">Avec utilisateur</option>
+                    <option value="false">Sans utilisateur</option>
+                  </select>
+                </div>
+              </>
             )}
 
-            {(siteFilter || deptFilter || statutFilterState) && (
+            {(siteFilter || deptFilter || statutFilterState || assignedFilter) && (
               <button
                 type="button"
                 className="clear-filter-btn"
@@ -2226,6 +1960,7 @@ function ModulePage({ path }: { path: string }) {
                   setSiteFilter('');
                   setDeptFilter('');
                   setStatutFilterState('');
+                  setAssignedFilter('');
                   setPage(1);
                 }}
               >
@@ -2369,6 +2104,30 @@ function ModulePage({ path }: { path: string }) {
                             <span>{tInfo.label}</span>
                           </span>
                         );
+                      } else if (path === '/consommables' && column.key === 'stock_entree') {
+                        const entree = Number(row.stock_entree ?? 0);
+                        content = (
+                          <span style={{ color: entree > 0 ? '#15803d' : '#64748b', fontWeight: entree > 0 ? 700 : 400 }}>
+                            {entree > 0 ? `+${entree}` : '0'}
+                          </span>
+                        );
+                      } else if (path === '/consommables' && column.key === 'stock_sortie') {
+                        const sortie = Number(row.stock_sortie ?? 0);
+                        content = (
+                          <span style={{ color: sortie > 0 ? '#b45309' : '#64748b', fontWeight: sortie > 0 ? 700 : 400 }}>
+                            {sortie > 0 ? `-${sortie}` : '0'}
+                          </span>
+                        );
+                      } else if (path === '/consommables' && column.key === 'quantite') {
+                        const qty = Number(row.quantite ?? 0);
+                        const seuil = Number(row.seuil_alerte ?? 0);
+                        const isLow = qty <= seuil;
+                        content = (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <span className={`status-badge ${isLow ? 'status-red' : 'status-green'}`}>{text}</span>
+                            {isLow && <span style={{ fontSize: 10, color: '#dc2626', fontWeight: 600 }}>Critique</span>}
+                          </span>
+                        );
                       } else if (column.key === 'priorite' || column.key.endsWith('.priorite')) {
                         content = <span className={`status-badge ${priorityBadge(text)}`}>{text}</span>;
                       } else if (column.key === 'created_at' || column.key === 'sla_deadline') {
@@ -2480,6 +2239,38 @@ function ModulePage({ path }: { path: string }) {
                             </button>
                           </>
                         )}
+                        {path === '/consommables' && canEdit && (
+                          <>
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              style={{ padding: '2px 9px', fontSize: 13, fontWeight: 700, height: 26, minWidth: 28 }}
+                              title="Sortie de stock (-1)"
+                              aria-label={`Sortie de stock pour ${String(row.nom ?? row.id)}`}
+                              disabled={adjustingStockId === Number(row.id) || Number(row.quantite ?? 0) <= 0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleAdjustStock(row, -1);
+                              }}
+                            >
+                              -
+                            </button>
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              style={{ padding: '2px 9px', fontSize: 13, fontWeight: 700, height: 26, minWidth: 28 }}
+                              title="Entrée en stock (+1)"
+                              aria-label={`Entrée en stock pour ${String(row.nom ?? row.id)}`}
+                              disabled={adjustingStockId === Number(row.id)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleAdjustStock(row, 1);
+                              }}
+                            >
+                              +
+                            </button>
+                          </>
+                        )}
                         {canEdit && (
                           <button
                             type="button"
@@ -2565,285 +2356,6 @@ function ModulePage({ path }: { path: string }) {
           </select>
           <button className="button button-secondary" disabled={!canNextPage || loading} onClick={() => setPage((current) => current + 1)}>Suivant</button>
         </div>}
-      </section>
-    </div>
-  );
-}
-
-function CreateItemDialog({
-  definition,
-  token,
-  mode = 'create',
-  initialRecord,
-  onClose,
-  onCreated,
-}: {
-  definition: ModuleDefinition;
-  token: string | null;
-  mode?: 'create' | 'edit';
-  initialRecord?: Record<string, unknown>;
-  onClose: () => void;
-  onCreated: () => void;
-}) {
-  const fields = mode === 'edit' ? definition.editFields ?? [] : definition.createFields ?? [];
-  const [values, setValues] = useState<Record<string, string | boolean>>(() => Object.fromEntries(
-    fields.map((field) => [
-      field.name,
-      mode === 'edit' && initialRecord
-        ? getEditFieldValue(initialRecord, field)
-        : field.type === 'checkbox' ? false : field.type === 'select' ? field.options?.[0] ?? '' : '',
-    ]),
-  ));
-  const [assetOptions, setAssetOptions] = useState<Array<{ id: number; label: string }>>([]);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [nomSociete, setNomSociete] = useState('CC');
-  const [nomBeneficiaire, setNomBeneficiaire] = useState('');
-
-  useEffect(() => {
-    if (mode === 'edit' && definition.wrapAsset && initialRecord?.id) {
-      apiRequest<Record<string, unknown>>(`/assets/${initialRecord.id}`, { token })
-        .then((fullAsset) => {
-          setValues(Object.fromEntries(
-            fields.map((field) => [field.name, getEditFieldValue(fullAsset, field)]),
-          ));
-        })
-        .catch(() => {});
-    }
-  }, [definition.wrapAsset, fields, initialRecord?.id, mode, token]);
-
-  useEffect(() => {
-    if (mode === 'create' && fields.some((f) => f.name === 'asset_id')) {
-      apiRequest<unknown>('/assets?limit=150', { token })
-        .then((res) => {
-          const list = extractRows(res);
-          const opts = list.map((a) => {
-            const tag = String(a.asset_tag ?? a['Nom Machine'] ?? a.nom_machine ?? a.id);
-            const desc = [a.marque, a.modele].filter(Boolean).join(' ');
-            const statut = a.statut ? ` [${a.statut}]` : '';
-            return {
-              id: Number(a.id),
-              label: `${tag}${desc ? ` — ${desc}` : ''}${statut}`,
-            };
-          });
-          setAssetOptions(opts);
-        })
-        .catch(() => {});
-    }
-  }, [fields, mode, token]);
-
-  useEffect(() => {
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !saving) onClose();
-    }
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [onClose, saving]);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError('');
-    if (mode === 'edit' && (!Number.isInteger(Number(initialRecord?.id)) || Number(initialRecord?.id) <= 0)) {
-      setError('Impossible de modifier cet élément : identifiant invalide.');
-      return;
-    }
-    if (mode === 'create' && definition.endpoint === '/users' && Boolean(values.username) !== Boolean(values.password)) {
-      setError('Pour créer un accès, renseignez à la fois l’identifiant et le mot de passe.');
-      return;
-    }
-    setSaving(true);
-    try {
-      const body = fields.reduce<Record<string, string | number | boolean | null>>((result, field) => {
-        const value = values[field.name];
-        if (field.type === 'checkbox') {
-          result[field.name] = Boolean(value);
-          return result;
-        }
-        const text = String(value ?? '').trim();
-        if (!text) {
-          if (mode === 'edit' && !field.required) result[field.name] = null;
-          return result;
-        }
-        if (field.name === 'role' && !values.username) return result;
-        result[field.name] = field.type === 'number' ? Number(text) : text;
-        return result;
-      }, {});
-      if (mode === 'edit' && definition.endpoint === '/affectations' && initialRecord?.user_id) {
-        body.user_id = Number(initialRecord.user_id);
-      }
-      const id = Number(initialRecord?.id);
-      let requestBody: unknown = body;
-      if (definition.wrapAsset) {
-        const assetPayload: Record<string, unknown> = {};
-        const specsPayload: Record<string, unknown> = {};
-        const securitePayload: Record<string, unknown> = {};
-        const coutsPayload: Record<string, unknown> = {};
-        for (const [key, val] of Object.entries(body)) {
-          if (key.startsWith('specs.')) specsPayload[key.slice(6)] = val;
-          else if (key.startsWith('securite.')) securitePayload[key.slice(9)] = val;
-          else if (key.startsWith('couts.')) coutsPayload[key.slice(6)] = val;
-          else assetPayload[key] = val;
-        }
-        requestBody = {
-          asset: assetPayload,
-          ...(Object.keys(specsPayload).length > 0 ? { specs: specsPayload } : {}),
-          ...(Object.keys(securitePayload).length > 0 ? { securite: securitePayload } : {}),
-          ...(Object.keys(coutsPayload).length > 0 ? { couts: coutsPayload } : {}),
-        };
-      }
-      const targetEndpoint = mode === 'edit' ? `${definition.endpoint}/${id}` : definition.endpoint;
-      const targetMethod = mode === 'edit' ? 'PUT' : 'POST';
-      const offlineSupported = ['/assets', '/affectations', '/tickets'].includes(definition.endpoint);
-
-      const enqueueCurrentAction = () => {
-        const type = definition.endpoint === '/assets'
-          ? (mode === 'edit' ? 'ASSET_UPDATE' : 'ASSET_CREATE')
-          : definition.endpoint === '/affectations'
-            ? 'AFFECTATION_CREATE'
-            : 'TICKET_CREATE';
-        enqueueOfflineAction({
-          type,
-          endpoint: targetEndpoint,
-          method: targetMethod,
-          body: requestBody as Record<string, unknown>,
-          label: `${mode === 'edit' ? 'Mise à jour' : 'Création'} ${definition.endpoint.slice(1)}`,
-        });
-        onCreated();
-      };
-
-      if (!navigator.onLine && offlineSupported) {
-        enqueueCurrentAction();
-        return;
-      }
-
-      try {
-        await apiRequest<unknown>(targetEndpoint, {
-          method: targetMethod,
-          token,
-          body: requestBody,
-        });
-        onCreated();
-      } catch (reqErr) {
-        const isNetErr = reqErr instanceof Error && 'status' in reqErr && (reqErr as { status: number }).status === 0;
-        if ((isNetErr || !navigator.onLine) && offlineSupported) {
-          enqueueCurrentAction();
-          return;
-        }
-        throw reqErr;
-      }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'La création a échoué.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
-      <section className="create-dialog" role="dialog" aria-modal="true" aria-labelledby="create-dialog-title">
-        <div className="dialog-heading">
-          <div><span className="eyebrow">{mode === 'edit' ? 'MODIFICATION' : 'NOUVEL ENREGISTREMENT'}</span><h2 id="create-dialog-title">{mode === 'edit' ? `Modifier ${definition.title.toLowerCase()}` : `Ajouter à ${definition.title.toLowerCase()}`}</h2></div>
-          <button className="icon-button dialog-close" onClick={onClose} disabled={saving} aria-label="Fermer"><X size={19} /></button>
-        </div>
-        <form className="create-form" onSubmit={submit}>
-          {definition.wrapAsset && (
-            <div className="finance-subbox" style={{ marginBottom: 14, padding: 12 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: '#0284c7', marginBottom: 8 }}>
-                Assistant de nomenclature : ÉQUIPEMENT-SOCIÉTÉ-DÉPARTEMENT-NOM (ex: PC-CC-IT-YVES)
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  className="input"
-                  style={{ width: 90, padding: '5px 8px', fontSize: 12 }}
-                  placeholder="Société (CC)"
-                  value={nomSociete}
-                  onChange={(e) => setNomSociete(e.target.value.toUpperCase())}
-                />
-                <input
-                  type="text"
-                  className="input"
-                  style={{ flex: 1, minWidth: 140, padding: '5px 8px', fontSize: 12 }}
-                  placeholder="Nom utilisateur (ex: YVES)"
-                  value={nomBeneficiaire}
-                  onChange={(e) => setNomBeneficiaire(e.target.value.toUpperCase())}
-                />
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  style={{ padding: '5px 10px', fontSize: 11 }}
-                  onClick={() => {
-                    const typeVal = String(values.type || 'laptop').toLowerCase();
-                    const prefix = typeVal === 'laptop' || typeVal === 'desktop' ? 'PC'
-                      : typeVal === 'imprimante' ? 'IMP'
-                      : typeVal === 'ecran' ? 'ECR'
-                      : typeVal === 'pax_terminal' ? 'PAX'
-                      : typeVal === 'telephone' ? 'TEL'
-                      : typeVal.slice(0, 3).toUpperCase();
-                    const soc = (nomSociete || 'CC').trim().toUpperCase();
-                    const deptRaw = String(values.departement || 'IT').trim().toUpperCase();
-                    const dept = deptRaw.includes('IT') ? 'IT' : deptRaw.slice(0, 4).replace(/[^A-Z0-9]/g, '');
-                    const nom = (nomBeneficiaire || 'YVES').trim().toUpperCase().replace(/\s+/g, '');
-                    setValues((cur) => ({ ...cur, asset_tag: `${prefix}-${soc}-${dept}-${nom}` }));
-                  }}
-                >
-                  Générer Nom Machine
-                </button>
-              </div>
-            </div>
-          )}
-          <div className="create-fields">
-            {fields.map((field) => (
-              <label className={`create-field${field.type === 'textarea' ? ' field-wide' : ''}${field.type === 'checkbox' ? ' checkbox-field' : ''}`} key={field.name}>
-                {field.type === 'checkbox' ? (
-                  <><input type="checkbox" checked={Boolean(values[field.name])} onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.checked }))} /><span>{field.label}</span></>
-                ) : (
-                  <>
-                    <span>{field.label}{field.required && <i> *</i>}</span>
-                    {field.name === 'asset_id' && assetOptions.length > 0 ? (
-                      <select
-                        required={field.required}
-                        value={String(values[field.name] ?? '')}
-                        onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
-                      >
-                        <option value="">-- Choisir un équipement ({assetOptions.length} dans le parc) --</option>
-                        {assetOptions.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    ) : field.type === 'textarea' ? (
-                      <textarea required={field.required} value={String(values[field.name] ?? '')} placeholder={field.placeholder} onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))} />
-                    ) : field.type === 'select' ? (
-                      <select required={field.required} value={String(values[field.name] ?? '')} onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}>
-                        {mode === 'edit' && values[field.name] && !field.options?.includes(String(values[field.name])) && (
-                          <option value={String(values[field.name])}>{String(values[field.name])}</option>
-                        )}
-                        {(field.options ?? []).map((option) => <option value={option} key={option}>{option}</option>)}
-                      </select>
-                    ) : (
-                      <input
-                        type={field.type ?? 'text'}
-                        required={field.required}
-                        min={field.type === 'number' ? 0 : undefined}
-                        step={field.type === 'number' ? 'any' : undefined}
-                        value={String(values[field.name] ?? '')}
-                        placeholder={field.placeholder}
-                        onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
-                      />
-                    )}
-                  </>
-                )}
-              </label>
-            ))}
-          </div>
-          {error && <div className="form-error" role="alert">{error}</div>}
-          <div className="dialog-actions">
-            <button type="button" className="button button-secondary" onClick={onClose} disabled={saving}>Annuler</button>
-            <button className="button button-primary" disabled={saving}>{saving ? <span className="spinner" /> : mode === 'edit' ? <Pencil size={14} /> : <Plus size={14} />}{saving ? 'Enregistrement…' : mode === 'edit' ? 'Enregistrer' : 'Créer'}</button>
-          </div>
-        </form>
       </section>
     </div>
   );

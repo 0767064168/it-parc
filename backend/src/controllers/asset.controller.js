@@ -27,11 +27,12 @@ const storageService = require('../services/storage.service');
 async function list(req, res) {
   try {
     const { page, limit } = getPagination(req.query);
-    const { type, statut, site, departement, search, archived } = req.query;
+    const { type, statut, site, departement, search, archived, assigned } = req.query;
     const { assets, total } = await AssetModel.findAll({
       page, limit,
       type, statut, site, departement, search,
-      archived: archived === 'true' || archived === '1'
+      archived: archived === 'true' || archived === '1',
+      assigned
     });
     return paginated(res, assets, total, page, limit);
   } catch (err) {

@@ -88,12 +88,18 @@ async function remove(req, res) {
 async function adjustStock(req, res) {
   try {
     const id = parseInt(req.params.id);
-    const { diff } = req.body; // e.g. -1 or +5
+    const parsedDiff = parseInt(req.body.diff, 10); // e.g. -1 or +5
+    if (Number.isNaN(parsedDiff) || parsedDiff === 0) {
+      return error(res, 'Variation de stock invalide', 400);
+    }
 
     const consommable = await ConsommableModel.findById(id);
     if (!consommable) return error(res, 'Consommable introuvable', 404);
+    if (Number(consommable.quantite || 0) + parsedDiff < 0) {
+      return error(res, 'Stock insuffisant pour cette sortie', 400);
+    }
 
-    await ConsommableModel.adjustStock(id, parseInt(diff));
+    await ConsommableModel.adjustStock(id, parsedDiff);
     const updated = await ConsommableModel.findById(id);
 
     // Si stock bas, envoyer une notification websocket + e-mail
