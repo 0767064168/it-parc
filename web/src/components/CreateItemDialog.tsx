@@ -35,6 +35,7 @@ export function CreateItemDialog({
   const [assetOptions, setAssetOptions] = useState<Array<{ id: number; label: string }>>([]);
   const [techOptions, setTechOptions] = useState<Array<{ id: number; label: string }>>([]);
   const [userSuggestions, setUserSuggestions] = useState<string[]>([]);
+  const [collaborators, setCollaborators] = useState<Array<{ nom: string; prenom: string; departement?: string; site?: string }>>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [nomSociete, setNomSociete] = useState('CC');
@@ -73,20 +74,32 @@ export function CreateItemDialog({
   }, [fields, mode, token]);
 
   useEffect(() => {
-    if (fields.some((f) => f.name === 'utilisateur_actuel')) {
+    const needsCollaborateurs =
+      fields.some((f) => f.name === 'utilisateur_actuel') ||
+      (definition.endpoint === '/affectations' && fields.some((f) => f.name === 'nom'));
+    if (needsCollaborateurs) {
       apiRequest<unknown>('/users/collaborateurs?limit=200', { token })
         .then((res) => {
           const list = extractRows(res);
+          const parsed = list
+            .map((u) => ({
+              nom: typeof u.nom === 'string' ? u.nom.trim() : '',
+              prenom: typeof u.prenom === 'string' ? u.prenom.trim() : '',
+              departement: typeof u.departement === 'string' ? u.departement.trim() : undefined,
+              site: typeof u.site === 'string' ? u.site.trim() : undefined,
+            }))
+            .filter((u) => u.nom || u.prenom);
+          setCollaborators(parsed);
           const names = Array.from(new Set(
-            list
-              .map((u) => [u.prenom, u.nom].filter((p): p is string => typeof p === 'string' && p.trim() !== '').join(' ').trim())
+            parsed
+              .map((u) => [u.prenom, u.nom].filter(Boolean).join(' ').trim())
               .filter(Boolean),
           )).sort((a, b) => a.localeCompare(b, 'fr'));
           setUserSuggestions(names);
         })
         .catch(() => {});
     }
-  }, [fields, token]);
+  }, [definition.endpoint, fields, token]);
 
   useEffect(() => {
     if (fields.some((f) => f.name === 'technicien_id')) {
@@ -282,6 +295,17 @@ export function CreateItemDialog({
               ))}
             </datalist>
           )}
+          {definition.endpoint === '/affectations' && collaborators.length > 0 && (
+            <datalist id="affectation-nom-datalist">
+              {collaborators.map((c, idx) => (
+                <option
+                  key={`${c.nom}-${c.prenom}-${idx}`}
+                  value={c.nom}
+                  label={`${c.nom} ${c.prenom}${c.departement ? ` · ${c.departement}` : ''}${c.site ? ` (${c.site})` : ''}`}
+                />
+              ))}
+            </datalist>
+          )}
           <div className="create-fields">
             {fields.map((field) => (
               <label className={`create-field${field.type === 'textarea' ? ' field-wide' : ''}${field.type === 'checkbox' ? ' checkbox-field' : ''}`} key={field.name}>
@@ -331,10 +355,32 @@ export function CreateItemDialog({
                         required={field.required}
                         min={field.type === 'number' ? 0 : undefined}
                         step={field.type === 'number' ? 'any' : undefined}
-                        list={field.name === 'utilisateur_actuel' && userSuggestions.length > 0 ? 'asset-users-datalist' : undefined}
+                        list={
+                          field.name === 'utilisateur_actuel' && userSuggestions.length > 0
+                            ? 'asset-users-datalist'
+                            : definition.endpoint === '/affectations' && field.name === 'nom' && collaborators.length > 0
+                              ? 'affectation-nom-datalist'
+                              : undefined
+                        }
                         value={String(values[field.name] ?? '')}
                         placeholder={field.placeholder}
-                        onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                        onChange={(event) => {
+                          const nextVal = event.target.value;
+                          setValues((current) => {
+                            const updated: Record<string, string | boolean> = { ...current, [field.name]: nextVal };
+                            if (definition.endpoint === '/affectations' && field.name === 'nom') {
+                              const trimmed = nextVal.trim().toLowerCase();
+                              const matches = collaborators.filter((c) => c.nom.toLowerCase() === trimmed);
+                              if (matches.length === 1) {
+                                const match = matches[0];
+                                if (match.prenom) updated.prenom = match.prenom;
+                                if (match.departement) updated.departement = match.departement;
+                                if (match.site) updated.site = match.site;
+                              }
+                            }
+                            return updated;
+                          });
+                        }}
                       />
                     )}
                   </>
