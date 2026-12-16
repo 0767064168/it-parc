@@ -255,6 +255,12 @@ export const modules: Record<string, ModuleDefinition> = {
       { name: 'contenu', label: 'Contenu', type: 'textarea', required: true },
       { name: 'est_public', label: 'Article public', type: 'checkbox' },
     ],
+    editFields: [
+      { name: 'titre', label: 'Titre de l’article', required: true },
+      { name: 'categorie', label: 'Catégorie' },
+      { name: 'contenu', label: 'Contenu', type: 'textarea', required: true },
+      { name: 'est_public', label: 'Article public', type: 'checkbox' },
+    ],
   },
   '/users': {
     title: 'Gestion des Accès', subtitle: 'Comptes applicatifs (Admin, Technicien, Lecteur)', endpoint: '/users', canSearch: true,
