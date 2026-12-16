@@ -396,9 +396,23 @@ async function update(req, res) {
       }
 
       const finalStatut = statut || ticket.statut;
+      let closedAt = ticket.closed_at;
+      let tempsResolution = ticket.temps_resolution_min;
+      if (statut && statut !== ticket.statut) {
+        if (statut === 'resolu') {
+          const diffMs = Date.now() - new Date(ticket.created_at).getTime();
+          tempsResolution = Math.max(0, Math.round(diffMs / (60 * 1000)));
+          closedAt = new Date();
+        } else if (statut === 'ferme' || statut === 'annule') {
+          closedAt = new Date();
+        } else if (statut === 'rouvert' || statut === 'ouvert' || statut === 'en_cours') {
+          closedAt = null;
+        }
+      }
+
       await conn.execute(
-        'UPDATE tickets SET titre = ?, description = ?, priorite = ?, type = ?, statut = ?, technicien_id = ?, sla_deadline = ? WHERE id = ?',
-        [titre || ticket.titre, description || ticket.description, priorite || ticket.priorite, type || ticket.type, finalStatut, newTechId, newSlaDeadline, id]
+        'UPDATE tickets SET titre = ?, description = ?, priorite = ?, type = ?, statut = ?, technicien_id = ?, sla_deadline = ?, closed_at = ?, temps_resolution_min = ? WHERE id = ?',
+        [titre || ticket.titre, description || ticket.description, priorite || ticket.priorite, type || ticket.type, finalStatut, newTechId, newSlaDeadline, closedAt, tempsResolution, id]
       );
     });
 

@@ -951,6 +951,19 @@ function licenceExpiryStatus(dateExpiration: unknown): { key: 'expired' | 'soon'
   return { key: 'valid', label: 'Valide', tone: 'status-green' };
 }
 
+function formatResolutionDuration(minutes: unknown): string {
+  if (minutes === null || minutes === undefined || minutes === '') return '—';
+  const total = Number(minutes);
+  if (Number.isNaN(total) || total < 0) return '—';
+  if (total < 60) return `${total} min`;
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hours < 24) return mins > 0 ? `${hours}h ${mins}min` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `${days}j ${remHours}h` : `${days}j`;
+}
+
 function ModulePage({ path }: { path: string }) {
   const definition = modules[path];
   const { token, user } = useAuth();
@@ -971,6 +984,10 @@ function ModulePage({ path }: { path: string }) {
   const [licenceExpiryFilter, setLicenceExpiryFilter] = useState('');
   const [adjustingStockId, setAdjustingStockId] = useState<number | null>(null);
   const [completingMaintId, setCompletingMaintId] = useState<number | null>(null);
+  const [ticketDetail, setTicketDetail] = useState<Record<string, unknown> | null>(null);
+  const [resolutionComment, setResolutionComment] = useState('');
+  const [submittingResolution, setSubmittingResolution] = useState(false);
+  const [resolveModalTicket, setResolveModalTicket] = useState<Record<string, unknown> | null>(null);
   const [ticketStatusFilter, setTicketStatusFilter] = useState('');
   const [ticketPriorityFilter, setTicketPriorityFilter] = useState('');
   const [ticketTypeFilter, setTicketTypeFilter] = useState('');
@@ -1055,6 +1072,14 @@ function ModulePage({ path }: { path: string }) {
         .finally(() => setLoadingAssetDetail(false));
     } else {
       setAssetDetail(null);
+    }
+    if (selectedRow && path === '/tickets' && selectedRow.id) {
+      setResolutionComment('');
+      apiRequest<Record<string, unknown>>(`/tickets/${selectedRow.id}`, { token })
+        .then((data) => setTicketDetail(data))
+        .catch(() => setTicketDetail(null));
+    } else {
+      setTicketDetail(null);
     }
   }, [selectedRow, path, token]);
 
@@ -1316,6 +1341,42 @@ function ModulePage({ path }: { path: string }) {
     }
   }
 
+  async function handleTicketStatusChange(ticketId: number, targetStatut: string, commentaire: string) {
+    const cleanComment = commentaire.trim();
+    if (!cleanComment) {
+      alert('Veuillez saisir une note ou un commentaire pour valider ce changement de statut.');
+      return;
+    }
+    setSubmittingResolution(true);
+    setError('');
+    try {
+      await apiRequest<unknown>(`/tickets/${ticketId}/statut`, {
+        method: 'PATCH',
+        token,
+        body: { statut: targetStatut, commentaire: cleanComment },
+      });
+      const updated = await apiRequest<Record<string, unknown>>(`/tickets/${ticketId}`, { token }).catch(() => null);
+      if (updated) {
+        setTicketDetail(updated);
+        setSelectedRow((cur) => (cur && Number(cur.id) === ticketId ? { ...cur, ...updated } : cur));
+      }
+      setResolutionComment('');
+      setResolveModalTicket(null);
+      setSuccessMessage(
+        targetStatut === 'resolu'
+          ? 'Ticket marqué comme résolu avec succès.'
+          : `Statut du ticket mis à jour (${targetStatut.replace(/_/g, ' ')}).`
+      );
+      setRefreshKey((current) => current + 1);
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : 'Impossible de mettre à jour le statut du ticket.';
+      setError(msg);
+      alert(msg);
+    } finally {
+      setSubmittingResolution(false);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -1495,9 +1556,7 @@ function ModulePage({ path }: { path: string }) {
                     { label: 'Clôturé le', value: formatDateTime(selectedRow.closed_at) },
                     {
                       label: 'Temps de résolution',
-                      value: selectedRow.temps_resolution_min === null || selectedRow.temps_resolution_min === undefined
-                        ? '—'
-                        : `${cellText(selectedRow.temps_resolution_min)} min`,
+                      value: formatResolutionDuration(selectedRow.temps_resolution_min),
                     },
                     { label: 'Note de satisfaction', value: cellText(selectedRow.note_satisfaction) },
                   ].map((field) => (
@@ -1507,6 +1566,112 @@ function ModulePage({ path }: { path: string }) {
                     </div>
                   ))}
                 </div>
+
+                {Array.isArray(ticketDetail?.commentaires) && ticketDetail.commentaires.length > 0 && (
+                  <div style={{ marginTop: 16 }}>
+                    <h4 style={{ margin: '0 0 8px', fontSize: 12, color: '#334155' }}>Commentaires & Notes de résolution</h4>
+                    <div className="timeline-list">
+                      {(ticketDetail.commentaires as Array<Record<string, unknown>>).map((c) => (
+                        <div className="timeline-item" key={String(c.id)}>
+                          <div className="timeline-item-header">
+                            <span>{[c.auteur_prenom, c.auteur_nom].filter(Boolean).join(' ') || 'Système'}</span>
+                            <span style={{ fontSize: 10, color: '#64748b' }}>{formatDateTime(c.created_at)}</span>
+                          </div>
+                          <div className="timeline-item-sub">{String(c.contenu ?? '')}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(canEdit || role === 'lecteur') && (
+                  <div className="finance-subbox" style={{ marginTop: 16, padding: 12 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>
+                      Résolution & Changement de statut
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                      {[
+                        'Problème résolu et vérifié avec l’utilisateur',
+                        'Matériel réparé / remplacé',
+                        'Accès ou configuration rétabli',
+                        'Pris en charge par le support IT',
+                      ].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className="filter-pill"
+                          onClick={() => setResolutionComment(preset)}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      className="input"
+                      rows={2}
+                      style={{ width: '100%', padding: '8px 10px', marginBottom: 10 }}
+                      placeholder="Saisissez la note de résolution ou le commentaire d'intervention…"
+                      value={resolutionComment}
+                      onChange={(e) => setResolutionComment(e.target.value)}
+                    />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      {canEdit && (
+                        <>
+                          {String(selectedRow.statut ?? '') !== 'en_cours' && (
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              disabled={submittingResolution}
+                              onClick={() => void handleTicketStatusChange(Number(selectedRow.id), 'en_cours', resolutionComment || 'Prise en charge du ticket')}
+                            >
+                              En cours
+                            </button>
+                          )}
+                          {String(selectedRow.statut ?? '') !== 'en_attente' && (
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              disabled={submittingResolution}
+                              onClick={() => void handleTicketStatusChange(Number(selectedRow.id), 'en_attente', resolutionComment)}
+                            >
+                              En attente
+                            </button>
+                          )}
+                          {String(selectedRow.statut ?? '') !== 'resolu' && (
+                            <button
+                              type="button"
+                              className="button button-primary"
+                              disabled={submittingResolution}
+                              onClick={() => void handleTicketStatusChange(Number(selectedRow.id), 'resolu', resolutionComment)}
+                            >
+                              ✓ Marquer résolu
+                            </button>
+                          )}
+                        </>
+                      )}
+                      {String(selectedRow.statut ?? '') !== 'ferme' && (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={submittingResolution}
+                          onClick={() => void handleTicketStatusChange(Number(selectedRow.id), 'ferme', resolutionComment || 'Ticket clôturé')}
+                        >
+                          Fermer
+                        </button>
+                      )}
+                      {['resolu', 'ferme', 'annule'].includes(String(selectedRow.statut ?? '')) && (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={submittingResolution}
+                          onClick={() => void handleTicketStatusChange(Number(selectedRow.id), 'rouvert', resolutionComment)}
+                        >
+                          Réouvrir
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="detail-grid">
@@ -1755,6 +1920,60 @@ function ModulePage({ path }: { path: string }) {
         onClose={() => setShowBatchLabels(false)}
         assets={rows}
       />
+
+      {resolveModalTicket && (
+        <div className="dialog-backdrop" onClick={() => !submittingResolution && setResolveModalTicket(null)}>
+          <section className="create-dialog" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+            <div className="dialog-heading">
+              <div>
+                <span className="eyebrow">RÉSOLUTION DE TICKET</span>
+                <h2>{String(resolveModalTicket.numero ?? `#${resolveModalTicket.id}`)} — {String(resolveModalTicket.titre ?? '')}</h2>
+              </div>
+              <button className="icon-button dialog-close" onClick={() => setResolveModalTicket(null)} disabled={submittingResolution}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+              {[
+                'Problème résolu et vérifié avec l’utilisateur',
+                'Matériel réparé / remplacé',
+                'Accès ou configuration rétabli',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="filter-pill"
+                  onClick={() => setResolutionComment(preset)}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <label className="create-field field-wide">
+              <span>Note de résolution <i>*</i></span>
+              <textarea
+                rows={3}
+                value={resolutionComment}
+                placeholder="Décrivez comment le ticket a été résolu…"
+                onChange={(e) => setResolutionComment(e.target.value)}
+              />
+            </label>
+            <div className="dialog-actions">
+              <button type="button" className="button button-secondary" onClick={() => setResolveModalTicket(null)} disabled={submittingResolution}>
+                Annuler
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={submittingResolution}
+                onClick={() => void handleTicketStatusChange(Number(resolveModalTicket.id), 'resolu', resolutionComment)}
+              >
+                {submittingResolution ? 'Validation…' : '✓ Confirmer la résolution'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       <SignaturePadModal
         isOpen={Boolean(signingAff)}
         onClose={() => setSigningAff(null)}
@@ -2316,6 +2535,21 @@ function ModulePage({ path }: { path: string }) {
                               <span>QR</span>
                             </button>
                           </>
+                        )}
+                        {path === '/tickets' && canEdit && !['resolu', 'ferme', 'annule'].includes(String(row.statut ?? '').toLowerCase()) && (
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            style={{ padding: '2px 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4, height: 26, color: '#15803d', borderColor: '#86efac' }}
+                            title="Résoudre rapidement ce ticket"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setResolutionComment('');
+                              setResolveModalTicket(row);
+                            }}
+                          >
+                            ✓ Résoudre
+                          </button>
                         )}
                         {path === '/maintenances' && canEdit && !['terminee', 'annulee'].includes(String(row.statut ?? '').toLowerCase()) && (
                           <button
