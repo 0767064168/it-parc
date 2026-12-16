@@ -81,6 +81,7 @@ router.put('/:id', [
   body('type').optional().isIn(['incident', 'demande', 'demande_materiel', 'maintenance', 'assistance', 'panne_materielle', 'acces_logiciel']),
   body('priorite').optional().isIn(['critique', 'haute', 'moyenne', 'basse']),
   body('statut').optional().isIn(['ouvert', 'en_cours', 'en_attente', 'resolu', 'ferme', 'annule', 'rouvert']),
+  body('technicien_id').optional({ nullable: true, checkFalsy: true }).isInt().withMessage('ID du technicien invalide'),
 ], validate, ctrl.update);
 
 // ── Cycle de Vie & Actions ───────────────────────────────────────────────────

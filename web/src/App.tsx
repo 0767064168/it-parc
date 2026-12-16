@@ -938,6 +938,19 @@ function formatDateTime(value: unknown) {
   return Number.isNaN(date.getTime()) ? cellText(value) : date.toLocaleString('fr-FR');
 }
 
+function licenceExpiryStatus(dateExpiration: unknown): { key: 'expired' | 'soon' | 'valid' | 'none'; label: string; tone: string } {
+  if (!dateExpiration) return { key: 'none', label: 'Sans expiration', tone: 'status-gray' };
+  const exp = new Date(String(dateExpiration));
+  if (Number.isNaN(exp.getTime())) return { key: 'none', label: 'Sans expiration', tone: 'status-gray' };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  exp.setHours(0, 0, 0, 0);
+  const days = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (days < 0) return { key: 'expired', label: 'Expirée', tone: 'status-red' };
+  if (days <= 90) return { key: 'soon', label: `Expire dans ${days} j`, tone: 'status-amber' };
+  return { key: 'valid', label: 'Valide', tone: 'status-green' };
+}
+
 function ModulePage({ path }: { path: string }) {
   const definition = modules[path];
   const { token, user } = useAuth();
@@ -955,7 +968,9 @@ function ModulePage({ path }: { path: string }) {
   const [deptFilter, setDeptFilter] = useState('');
   const [statutFilterState, setStatutFilterState] = useState('');
   const [assignedFilter, setAssignedFilter] = useState('');
+  const [licenceExpiryFilter, setLicenceExpiryFilter] = useState('');
   const [adjustingStockId, setAdjustingStockId] = useState<number | null>(null);
+  const [completingMaintId, setCompletingMaintId] = useState<number | null>(null);
   const [ticketStatusFilter, setTicketStatusFilter] = useState('');
   const [ticketPriorityFilter, setTicketPriorityFilter] = useState('');
   const [ticketTypeFilter, setTicketTypeFilter] = useState('');
@@ -983,8 +998,11 @@ function ModulePage({ path }: { path: string }) {
     if (statutFilterState && path === '/assets') {
       result = result.filter((r) => String(r.statut ?? '').toLowerCase() === statutFilterState.toLowerCase());
     }
+    if (licenceExpiryFilter && path === '/licences') {
+      result = result.filter((r) => licenceExpiryStatus(r.date_expiration).key === licenceExpiryFilter);
+    }
     return result;
-  }, [rows, siteFilter, deptFilter, statutFilterState, path]);
+  }, [rows, siteFilter, deptFilter, statutFilterState, licenceExpiryFilter, path]);
 
   const sortedRows = useMemo(() => {
     if (!sortField) return filteredRows;
@@ -1276,6 +1294,28 @@ function ModulePage({ path }: { path: string }) {
     }
   }
 
+  async function handleCompleteMaintenance(row: Record<string, unknown>) {
+    const id = Number(row.id);
+    if (!Number.isInteger(id) || id <= 0) return;
+    setCompletingMaintId(id);
+    setError('');
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      await apiRequest<unknown>(`/maintenances/${id}`, {
+        method: 'PUT',
+        token,
+        body: { statut: 'terminee', date_realisee: today },
+      });
+      setSelectedRow((cur) => (cur && Number(cur.id) === id ? { ...cur, statut: 'terminee', date_realisee: today } : cur));
+      setSuccessMessage('Maintenance marquée comme terminée.');
+      setRefreshKey((current) => current + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Impossible de clôturer cette maintenance.');
+    } finally {
+      setCompletingMaintId(null);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -1550,6 +1590,17 @@ function ModulePage({ path }: { path: string }) {
                     <QrCode size={15} /> Étiquette QR Code
                   </button>
                 </>
+              )}
+              {canEdit && selectedRow && path === '/maintenances' && !['terminee', 'annulee'].includes(String(selectedRow.statut ?? '').toLowerCase()) && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#15803d', borderColor: '#86efac' }}
+                  disabled={completingMaintId === Number(selectedRow.id)}
+                  onClick={() => void handleCompleteMaintenance(selectedRow)}
+                >
+                  ✓ {completingMaintId === Number(selectedRow.id) ? 'Validation…' : 'Marquer terminée'}
+                </button>
               )}
               {canEdit && selectedRow && path === '/consommables' && (
                 <>
@@ -2038,6 +2089,30 @@ function ModulePage({ path }: { path: string }) {
             )}
           </div>
         )}
+        {path === '/licences' && (
+          <div className="filter-bar">
+            <div className="filter-group">
+              <span className="filter-label">Expiration :</span>
+              <div className="filter-pills">
+                {[
+                  ['', 'Toutes'],
+                  ['expired', 'Expirées'],
+                  ['soon', 'Expire bientôt (< 90j)'],
+                  ['valid', 'Valides'],
+                ].map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`filter-pill ${licenceExpiryFilter === val ? 'active' : ''}`}
+                    onClick={() => { setLicenceExpiryFilter(val); setPage(1); }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
         <div className="module-toolbar">
           <div className="module-count">
             {loading
@@ -2092,7 +2167,10 @@ function ModulePage({ path }: { path: string }) {
                       const value = getPath(row, column.key);
                       const text = cellText(value);
                       let content: React.ReactNode = text;
-                      if (column.key === 'statut' || column.key.endsWith('.statut')) {
+                      if (path === '/licences' && column.key === '_licence_statut') {
+                        const lStatus = licenceExpiryStatus(row.date_expiration);
+                        content = <span className={`status-badge ${lStatus.tone}`}>{lStatus.label}</span>;
+                      } else if (column.key === 'statut' || column.key.endsWith('.statut')) {
                         const sInfo = formatAssetStatus(text);
                         content = <span className={`status-badge ${statusTone(text)}`}>{sInfo.label.split(' (')[0]}</span>;
                       } else if (column.key === 'type' || column.key.endsWith('.type')) {
@@ -2238,6 +2316,21 @@ function ModulePage({ path }: { path: string }) {
                               <span>QR</span>
                             </button>
                           </>
+                        )}
+                        {path === '/maintenances' && canEdit && !['terminee', 'annulee'].includes(String(row.statut ?? '').toLowerCase()) && (
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            style={{ padding: '2px 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4, height: 26, color: '#15803d', borderColor: '#86efac' }}
+                            title="Marquer cette maintenance comme terminée"
+                            disabled={completingMaintId === Number(row.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleCompleteMaintenance(row);
+                            }}
+                          >
+                            ✓ {completingMaintId === Number(row.id) ? '…' : 'Terminer'}
+                          </button>
                         )}
                         {path === '/consommables' && canEdit && (
                           <>

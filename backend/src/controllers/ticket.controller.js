@@ -358,11 +358,14 @@ async function getOne(req, res) {
 async function update(req, res) {
   try {
     const id = parseInt(req.params.id);
-    const { titre, description, priorite, type } = req.body;
+    const { titre, description, priorite, type, statut, technicien_id } = req.body;
 
     const tickets = await query('SELECT * FROM tickets WHERE id = ?', [id]);
     if (!tickets.length) return error(res, 'Ticket introuvable', 404);
     const ticket = tickets[0];
+
+    const hasTechField = technicien_id !== undefined;
+    const newTechId = hasTechField ? (technicien_id ? parseInt(technicien_id, 10) : null) : ticket.technicien_id;
 
     await transaction(async (conn) => {
       // Calculer nouveau SLA si priorité change
@@ -385,10 +388,17 @@ async function update(req, res) {
       if (type && type !== ticket.type) {
         await logHistory(conn, id, req.user.id, 'type', ticket.type, type);
       }
+      if (statut && statut !== ticket.statut) {
+        await logHistory(conn, id, req.user.id, 'statut', ticket.statut, statut);
+      }
+      if (hasTechField && newTechId !== ticket.technicien_id) {
+        await logHistory(conn, id, req.user.id, 'technicien_id', String(ticket.technicien_id || ''), String(newTechId || ''));
+      }
 
+      const finalStatut = statut || ticket.statut;
       await conn.execute(
-        'UPDATE tickets SET titre = ?, description = ?, priorite = ?, type = ?, sla_deadline = ? WHERE id = ?',
-        [titre || ticket.titre, description || ticket.description, priorite || ticket.priorite, type || ticket.type, newSlaDeadline, id]
+        'UPDATE tickets SET titre = ?, description = ?, priorite = ?, type = ?, statut = ?, technicien_id = ?, sla_deadline = ? WHERE id = ?',
+        [titre || ticket.titre, description || ticket.description, priorite || ticket.priorite, type || ticket.type, finalStatut, newTechId, newSlaDeadline, id]
       );
     });
 

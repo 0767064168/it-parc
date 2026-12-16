@@ -165,4 +165,16 @@ async function remove(req, res) {
   }
 }
 
-module.exports = { list, getOne, create, update, remove, listAuthUsers, toggleAuthUser, updateAuthUser, deleteAuthUser };
+async function listTechnicians(req, res) {
+  try {
+    const techs = await query(
+      "SELECT id, username, nom, prenom, role FROM auth_users WHERE role IN ('admin', 'technicien') AND actif = 1 ORDER BY nom, prenom"
+    );
+    return success(res, techs);
+  } catch (err) {
+    logger.error('Erreur listTechnicians:', err);
+    return error(res, 'Erreur serveur', 500);
+  }
+}
+
+module.exports = { list, getOne, create, update, remove, listAuthUsers, listTechnicians, toggleAuthUser, updateAuthUser, deleteAuthUser };

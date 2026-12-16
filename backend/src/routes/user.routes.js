@@ -11,6 +11,7 @@ router.use(authenticate);
 
 router.get('/', requireRole('admin'), ctrl.listAuthUsers);
 router.get('/collaborateurs', requirePermission('users:read'), ctrl.list);
+router.get('/techniciens', requirePermission('tickets:read'), ctrl.listTechnicians);
 router.get('/auth-accounts', requireRole('admin'), ctrl.listAuthUsers);
 router.get('/:id', requireRole('admin'), [param('id').isInt()], validate, ctrl.getOne);
 

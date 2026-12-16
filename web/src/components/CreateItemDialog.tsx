@@ -33,6 +33,7 @@ export function CreateItemDialog({
     ]),
   ));
   const [assetOptions, setAssetOptions] = useState<Array<{ id: number; label: string }>>([]);
+  const [techOptions, setTechOptions] = useState<Array<{ id: number; label: string }>>([]);
   const [userSuggestions, setUserSuggestions] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -82,6 +83,22 @@ export function CreateItemDialog({
               .filter(Boolean),
           )).sort((a, b) => a.localeCompare(b, 'fr'));
           setUserSuggestions(names);
+        })
+        .catch(() => {});
+    }
+  }, [fields, token]);
+
+  useEffect(() => {
+    if (fields.some((f) => f.name === 'technicien_id')) {
+      apiRequest<unknown>('/users/techniciens', { token })
+        .then((res) => {
+          const list = extractRows(res);
+          const opts = list.map((t) => {
+            const fullName = [t.prenom, t.nom].filter((p): p is string => typeof p === 'string' && p.trim() !== '').join(' ').trim();
+            const label = fullName ? `${fullName} (${String(t.username ?? t.role ?? '')})` : String(t.username ?? `#${t.id}`);
+            return { id: Number(t.id), label };
+          });
+          setTechOptions(opts);
         })
         .catch(() => {});
     }
@@ -281,6 +298,19 @@ export function CreateItemDialog({
                       >
                         <option value="">-- Choisir un équipement ({assetOptions.length} dans le parc) --</option>
                         {assetOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : field.name === 'technicien_id' && techOptions.length > 0 ? (
+                      <select
+                        required={field.required}
+                        value={String(values[field.name] ?? '')}
+                        onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                      >
+                        <option value="">-- Non assigné --</option>
+                        {techOptions.map((opt) => (
                           <option key={opt.id} value={opt.id}>
                             {opt.label}
                           </option>

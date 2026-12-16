@@ -156,6 +156,7 @@ export const modules: Record<string, ModuleDefinition> = {
       { name: 'statut', label: 'État d’avancement', type: 'select', options: ['ouvert', 'en_cours', 'en_attente', 'resolu', 'ferme', 'annule'] },
       { name: 'priorite', label: 'Niveau de priorité', type: 'select', options: ['critique', 'haute', 'moyenne', 'basse'] },
       { name: 'type', label: 'Type de ticket', type: 'select', options: ['incident', 'demande', 'assistance', 'panne_materielle', 'maintenance'] },
+      { name: 'technicien_id', label: 'Technicien assigné', type: 'number' },
       { name: 'description', label: 'Description', type: 'textarea', required: true },
     ],
   },
@@ -164,6 +165,7 @@ export const modules: Record<string, ModuleDefinition> = {
     columns: [
       { key: 'nom', label: 'Logiciel' }, { key: 'editeur', label: 'Éditeur' },
       { key: 'quota_max', label: 'Quota' }, { key: 'date_expiration', label: 'Expiration' },
+      { key: '_licence_statut', label: 'État' },
       { key: 'cout', label: 'Coût' },
     ],
     adminOnlyCreate: true,
@@ -236,6 +238,7 @@ export const modules: Record<string, ModuleDefinition> = {
       { name: 'date_prevue', label: 'Date prévue', type: 'date', required: true },
       { name: 'statut', label: 'État de la maintenance', type: 'select', options: ['planifiee', 'en_cours', 'terminee', 'annulee'] },
       { name: 'type', label: 'Type d’intervention', type: 'select', options: ['preventive', 'corrective', 'evolutive'] },
+      { name: 'technicien_id', label: 'Technicien assigné', type: 'number' },
       { name: 'description', label: 'Description des travaux', type: 'textarea', required: true },
       { name: 'cout', label: 'Coût', type: 'number' },
     ],
